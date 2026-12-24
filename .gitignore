@@ -1,0 +1,29 @@
+# Python environments and generated files
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+/.pytest_cache/
+/.mypy_cache/
+/.ruff_cache/
+/.coverage
+/htmlcov/
+/build/
+/dist/
+*.egg-info/
+
+# Local configuration and credentials
+/.idea/
+/.vscode/
+.env
+.env.*
+*.pem
+*.key
+Thumbs.db
+Desktop.ini
+
+# Local course handout, inputs and generated outputs
+/数字信号与图像处理实践作业任务书.doc
+/assets/local/
+/experiments/runs/
+/exports/
