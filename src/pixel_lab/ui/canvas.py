@@ -1,7 +1,7 @@
 """Display-only zoom and pan for the editor canvas."""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
 
@@ -16,9 +16,27 @@ class Canvas(QGraphicsView):
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.fitting = True
+        self.has_alpha = False
+        tile = QPixmap(24, 24)
+        tile.fill(QColor("#3b414b"))
+        with QPainter(tile) as painter:
+            for origin in (0, 12):
+                painter.fillRect(origin, origin, 12, 12, QColor("#2c313b"))
+        self.transparency = QBrush(tile)
+
+    def drawBackground(self, painter, rect):
+        super().drawBackground(painter, rect)
+        if self.has_alpha:
+            # Keep checks at a readable scale regardless of image zoom.
+            bounds = painter.worldTransform().mapRect(self.sceneRect())
+            painter.save()
+            painter.resetTransform()
+            painter.fillRect(bounds, self.transparency)
+            painter.restore()
 
     def display(self, pixels):
         height, width, channels = pixels.shape
+        self.has_alpha = channels == 4
         fmt = QImage.Format_RGBA8888 if channels == 4 else QImage.Format_RGB888
         view = QImage(pixels.data, width, height, pixels.strides[0], fmt)
         self.photo.setPixmap(QPixmap.fromImage(view.copy()))

@@ -3,10 +3,11 @@
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt
+import cv2
+from PySide6.QtCore import Qt, QSignalBlocker, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QDoubleSpinBox, QSlider, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -23,13 +24,20 @@ QFrame#tools { border-left: 1px solid #383d47; }
 QLabel#brand { font: bold 22px "Segoe UI"; color: #84e5c4; }
 QLabel#heading { font-size: 19px; font-weight: bold; }
 QLabel#muted { color: #a8afbd; font-size: 13px; }
-QPushButton, QComboBox { background: #2b303b; border: 1px solid #414754;
+QPushButton, QDoubleSpinBox { background: #2b303b; border: 1px solid #414754;
     border-radius: 6px; padding: 8px 13px; }
-QPushButton:hover, QComboBox:hover { background: #404856; }
+QPushButton:hover, QDoubleSpinBox:hover { background: #404856; }
 QPushButton#primary { background: #84e5c4; color: #112e28; font-weight: bold; border: none; }
 QPushButton#primary:hover { background: #a6f0d7; }
-QPushButton:disabled, QPushButton#primary:disabled, QComboBox:disabled {
+QPushButton:disabled, QPushButton#primary:disabled, QDoubleSpinBox:disabled {
     color: #828898; background: #232731; border: 1px solid #323844; }
+QDoubleSpinBox { padding: 6px 8px; font-size: 17px; }
+QDoubleSpinBox:focus { border-color: #84e5c4; }
+QSlider::groove:horizontal { height: 5px; background: #414754; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #84e5c4; border-radius: 2px; }
+QSlider::handle:horizontal { background: #edf0f6; width: 15px; margin: -5px 0; border-radius: 7px; }
+QSlider::handle:horizontal:disabled { background: #525864; }
+QPushButton[quick="true"] { padding: 7px 3px; }
 QGraphicsView, QWidget#empty { background: #101218; border: none; }
 """
 
@@ -98,18 +106,57 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self.canvas)
 
         tools = QFrame(objectName="tools")
-        tools.setFixedWidth(252)
+        tools.setFixedWidth(280)
         panel = QVBoxLayout(tools)
-        panel.setContentsMargins(20, 24, 20, 20)
-        panel.setSpacing(12)
-        panel.addWidget(label("旋转", "heading"))
-        panel.addWidget(label("旋转角度"))
-        self.angle = QComboBox()
-        for title, degrees in [("选择角度", 0), ("顺时针 90°", 90),
-                               ("逆时针 90°", -90), ("旋转 180°", 180)]:
-            self.angle.addItem(title, degrees)
-        self.angle.currentIndexChanged.connect(self.preview)
-        panel.addWidget(self.angle)
+        panel.setContentsMargins(18, 18, 18, 16)
+        panel.setSpacing(9)
+        title = QHBoxLayout()
+        title.addWidget(label("旋转", "heading"))
+        title.addStretch()
+        self.reset = button("重置", self.cancel_edit)
+        self.reset.setToolTip("将本次角度归零，保留已应用的编辑")
+        title.addWidget(self.reset)
+        panel.addLayout(title)
+        inputs = QHBoxLayout()
+        inputs.addWidget(label("顺时针角度"))
+        self.angle = QDoubleSpinBox()
+        self.angle.setRange(0, 360)
+        self.angle.setDecimals(1)
+        self.angle.setSingleStep(0.1)
+        self.angle.setSuffix("°")
+        self.angle.setAlignment(Qt.AlignCenter)
+        self.angle.setAccessibleName("顺时针旋转角度")
+        inputs.addWidget(self.angle, 1)
+        panel.addLayout(inputs)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, 3600)
+        self.slider.setPageStep(100)
+        self.slider.setMinimumHeight(20)
+        self.slider.setAccessibleName("旋转角度滑块")
+        panel.addWidget(self.slider)
+        ticks = QHBoxLayout()
+        ticks.addWidget(label("0°"))
+        ticks.addStretch()
+        ticks.addWidget(label("180°"))
+        ticks.addStretch()
+        ticks.addWidget(label("360°"))
+        panel.addLayout(ticks)
+        shortcuts = QHBoxLayout()
+        self.counterclockwise = button("逆 90°", lambda: self.angle.setValue(270))
+        self.half_turn = button("180°", lambda: self.angle.setValue(180))
+        self.clockwise = button("顺 90°", lambda: self.angle.setValue(90))
+        self.quick_buttons = (self.counterclockwise, self.half_turn, self.clockwise)
+        for control in self.quick_buttons:
+            control.setProperty("quick", True)
+            shortcuts.addWidget(control)
+        panel.addLayout(shortcuts)
+        self.result_size = label("旋转后  —")
+        panel.addWidget(self.result_size)
+        self.angle.valueChanged.connect(self.change_angle)
+        self.slider.valueChanged.connect(lambda value: self.angle.setValue(value / 10))
+        self.preview_timer = QTimer(self, singleShot=True, interval=32)
+        self.preview_timer.timeout.connect(self.preview)
+        self.slider.sliderReleased.connect(self.finish_drag)
         actions = QHBoxLayout()
         self.cancel = button("取消", self.cancel_edit, "Esc")
         self.apply = button("应用", self.apply_edit, "Return", True)
@@ -145,8 +192,9 @@ class MainWindow(QMainWindow):
         doc = self.document
         active = doc is not None
         previewing = active and doc.preview is not None
-        for control in (self.minus, self.plus, self.fit, self.angle):
+        for control in (self.minus, self.plus, self.fit, self.angle, self.slider, *self.quick_buttons):
             control.setEnabled(active)
+        self.reset.setEnabled(active and self.angle.value() != 0)
         self.apply.setEnabled(previewing)
         self.cancel.setEnabled(previewing)
         self.export.setEnabled(active and not previewing)
@@ -156,21 +204,22 @@ class MainWindow(QMainWindow):
         if not active:
             self.size_label.setText("尚未打开图片")
             return
-        if not previewing:
-            self.angle.blockSignals(True)
-            self.angle.setCurrentIndex(0)
-            self.angle.blockSignals(False)
         pixels = doc.preview if previewing else doc.current
         self.pages.setCurrentWidget(self.canvas)
         self.canvas.display(pixels)
         h, w, channels = pixels.shape
+        self.result_size.setText(f"旋转后  {w} × {h} px")
         mode = "RGBA" if channels == 4 else "RGB"
         status = "预览中" if previewing else "未导出" if doc.dirty else "已同步"
         self.size_label.setText(f"{w} × {h} px    ·    {mode}    ·    {status}")
         self.setWindowTitle(f"{doc.source.name}  {'*' if doc.dirty else ''} — PixelLab")
-        self.info.setText("当前为预览。应用后可导出。" if previewing else "选择角度可预览旋转效果。")
+        hint = "预览中，应用后可导出。" if previewing else "拖动滑块或输入角度预览。"
+        if channels == 4:
+            hint += "\n棋盘格表示透明区域。"
+        self.info.setText(hint)
 
     def confirm_discard(self):
+        self.finish_drag()
         if not self.document or not self.document.dirty:
             return True
         answer = QMessageBox.question(
@@ -195,6 +244,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
             QMessageBox.warning(self, "打开失败", f"请选择有效的 PNG 或 JPEG 图片。\n{error}")
             return
+        self.reset_angle()
         self.canvas.fitting = True
         self.refresh()
 
@@ -226,15 +276,50 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.info.setText(f"已导出到 {target}")
 
+    def reset_angle(self):
+        self.preview_timer.stop()
+        with QSignalBlocker(self.angle), QSignalBlocker(self.slider):
+            self.angle.setValue(0)
+            self.slider.setValue(0)
+
+    def change_angle(self, degrees):
+        with QSignalBlocker(self.slider):
+            self.slider.setValue(round(degrees * 10))
+        if self.slider.isSliderDown() and degrees % 90:
+            # At most one outstanding preview. Do not restart on every move.
+            if not self.preview_timer.isActive():
+                self.preview_timer.start()
+            for control in (self.export, self.undo, self.redo, self.restore):
+                control.setEnabled(False)
+            for control in (self.reset, self.cancel, self.apply):
+                control.setEnabled(True)
+        else:
+            self.preview()
+
+    def finish_drag(self):
+        if self.preview_timer.isActive():
+            self.preview()
+
     def preview(self):
-        self.document.preview_rotation(self.angle.currentData())
+        self.preview_timer.stop()
+        if self.document is None:
+            return
+        try:
+            self.document.preview_rotation(self.angle.value())
+        except (ValueError, MemoryError, cv2.error) as error:
+            self.cancel_edit()
+            QMessageBox.warning(self, "旋转失败", str(error) or "内存不足，请缩小图片后重试")
+            return
         self.refresh()
 
     def apply_edit(self):
+        self.finish_drag()
         self.document.apply()
+        self.reset_angle()
         self.refresh()
 
     def cancel_edit(self):
+        self.reset_angle()
         self.document.cancel()
         self.refresh()
 

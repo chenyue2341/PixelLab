@@ -47,7 +47,7 @@ def test_reduced_view_full_size_export(tmp_path, monkeypatch):
         editor.fit.click()
         editor.minus.click()
         assert editor.canvas.transform().m11() < 1
-        editor.angle.setCurrentIndex(1)
+        editor.clockwise.click()
         expected = np.rot90(rgba, -1)
         np.testing.assert_array_equal(doc.preview, expected)
         editor.fit.click()
@@ -55,7 +55,7 @@ def test_reduced_view_full_size_export(tmp_path, monkeypatch):
         editor.cancel.click()
         np.testing.assert_array_equal(doc.current, rgba)
         assert not doc.can_undo
-        editor.angle.setCurrentIndex(1)
+        editor.clockwise.click()
         editor.apply.click()
         editor.undo.click()
         np.testing.assert_array_equal(doc.current, rgba)

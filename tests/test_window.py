@@ -49,12 +49,12 @@ def test_edit_workflow(editor, tmp_path, monkeypatch):
     editor.plus.click()
     editor.fit.click()
     assert editor.canvas.fitting
-    editor.angle.setCurrentIndex(1)
+    editor.clockwise.click()
     assert editor.canvas.photo.pixmap().size().toTuple() == (4, 5)
     assert not editor.export.isEnabled()
     editor.cancel.click()
     assert not doc.dirty
-    editor.angle.setCurrentIndex(1)
+    editor.clockwise.click()
     editor.apply.click()
     expected = np.rot90(pixels, -1)
     np.testing.assert_array_equal(doc.current, expected)
@@ -78,7 +78,7 @@ def test_edit_workflow(editor, tmp_path, monkeypatch):
 
 def test_cancel_invalid_files_and_discard(editor, tmp_path, monkeypatch):
     doc = editor.document
-    editor.angle.setCurrentIndex(2)
+    editor.counterclockwise.click()
     editor.apply.click()
     previous = doc.current
     warnings = []
@@ -114,10 +114,10 @@ def test_overwrite_declined_and_replace_document(editor, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.No)
     editor.export.click()
     assert target.read_bytes() == raw
-    editor.angle.setCurrentIndex(1)
+    editor.clockwise.click()
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(target), ""))
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.Yes)
     editor.open_button.click()
-    assert editor.angle.currentIndex() == 0
+    assert editor.angle.value() == 0
     assert not editor.document.dirty and not editor.document.can_undo
     assert editor.canvas.photo.pixmap().size().toTuple() == (20, 10)
