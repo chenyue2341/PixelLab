@@ -16,7 +16,7 @@ class Document:
         self.preview = None
         self._past = []
         self._future = []
-        self._limit = max(0, history_bytes // image.nbytes)
+        self._budget = max(0, history_bytes)
         self._saved = self.current
 
     @property
@@ -34,22 +34,27 @@ class Document:
     def mark_exported(self):
         self._saved = self.current
 
-    def preview_rotation(self, degrees: int):
+    def preview_rotation(self, degrees: float):
         self.preview = rotate(self.current, degrees) if degrees % 360 else None
 
     def cancel(self):
         self.preview = None
+
+    def _remember(self, stack):
+        """Keep the closest snapshots when rotation changes size or channels."""
+        stack.append(self.current)
+        total = sum(frame.nbytes for frame in self._past + self._future)
+        while total > self._budget:
+            total -= stack.pop(0).nbytes
 
     def _commit(self, pixels):
         self.preview = None
         if pixels is self.current:
             return
         pixels.setflags(write=False)
-        self._past.append(self.current)
-        if len(self._past) > self._limit:
-            self._past.pop(0)
-        self.current = pixels
         self._future.clear()
+        self._remember(self._past)
+        self.current = pixels
 
     def apply(self):
         if self.preview is not None:
@@ -61,11 +66,13 @@ class Document:
     def undo(self):
         self.cancel()
         if self._past:
-            self._future.append(self.current)
-            self.current = self._past.pop()
+            pixels = self._past.pop()
+            self._remember(self._future)
+            self.current = pixels
 
     def redo(self):
         self.cancel()
         if self._future:
-            self._past.append(self.current)
-            self.current = self._future.pop()
+            pixels = self._future.pop()
+            self._remember(self._past)
+            self.current = pixels

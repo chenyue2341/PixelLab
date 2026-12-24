@@ -1,13 +1,57 @@
-"""Lossless rotations of RGB and RGBA images."""
+"""Clockwise rotation in RGB/RGBA uint8 pixel coordinates."""
 
+import math
+
+import cv2
 import numpy as np
 
 
-def rotate(image: np.ndarray, degrees: int) -> np.ndarray:
-    """Rotate clockwise in quarter turns, preserving every channel."""
+def expanded_transform(width: int, height: int, degrees: float):
+    """Forward affine matrix and (width, height) including pixel footprints."""
+    center = ((width - 1) / 2, (height - 1) / 2)
+    matrix = cv2.getRotationMatrix2D(center, -degrees, 1.0)
+    cosine, sine = abs(matrix[0, 0]), abs(matrix[0, 1])
+    out_w = math.ceil(width * cosine + height * sine)
+    out_h = math.ceil(width * sine + height * cosine)
+    matrix[0, 2] += (out_w - width) / 2
+    matrix[1, 2] += (out_h - height) / 2
+    return matrix, (out_w, out_h)
+
+
+def _affine_rgba(image, degrees):
+    height, width, channels = image.shape
+    matrix, size = expanded_transform(width, height, degrees)
+    if max(width, height, *size) >= 32767:
+        raise ValueError("仿射旋转要求输入和输出的边长都小于 32767 像素")
+
+    # Interpolate coverage and premultiplied color with identical weights.
+    source = np.empty((height, width, 4), dtype=np.float32)
+    source[:, :, :3] = image[:, :, :3]
+    if channels == 4:
+        source[:, :, 3] = image[:, :, 3]
+        source[:, :, :3] *= source[:, :, 3:] / 255.0
+    else:
+        source[:, :, 3] = 255
+    pixels = cv2.warpAffine(source, matrix, size, flags=cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+    alpha = pixels[:, :, 3:]
+    rgb = pixels[:, :, :3]
+    # Convert back to straight RGBA for Qt and Pillow. Never divide by zero.
+    rgb *= np.divide(255.0, alpha, out=np.zeros_like(alpha), where=alpha > 0)
+    rgb[alpha[:, :, 0] <= 0.5] = 0
+    np.clip(pixels, 0, 255, out=pixels)
+    return np.rint(pixels, out=pixels).astype(np.uint8)
+
+
+def rotate(image: np.ndarray, degrees: float) -> np.ndarray:
+    """Positive angles turn clockwise. Only oblique angles introduce alpha."""
+    if not math.isfinite(degrees):
+        raise ValueError("旋转角度必须是有限数值")
+    if image.ndim != 3 or image.shape[2] not in (3, 4) or image.dtype != np.uint8:
+        raise ValueError("旋转需要 uint8 RGB 或 RGBA 图片")
     if degrees % 90:
-        raise ValueError("旋转角度必须是 90° 的整数倍")
-    turns = (degrees // 90) % 4
+        return _affine_rgba(image, degrees % 360)
+    turns = int(degrees // 90) % 4
     if turns == 1:
         # (y, x) -> (x, height - 1 - y)
         result = image.transpose(1, 0, 2)[:, ::-1]

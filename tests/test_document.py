@@ -52,7 +52,7 @@ def test_preview_isolated_and_history_branches():
 def test_memory_limit_and_invalid_angle():
     doc = Document(Path("a.png"), SAMPLE, SAMPLE.nbytes)
     with pytest.raises(ValueError):
-        doc.preview_rotation(45)
+        doc.preview_rotation(float("nan"))
     for _ in range(3):
         doc.preview_rotation(90)
         doc.apply()
