@@ -28,7 +28,8 @@ class Canvas(QGraphicsView):
 
     def fit(self):
         self.fitting = True
-        self.fitInView(self.photo, Qt.KeepAspectRatio)
+        # The pixmap item's shape may omit fully transparent margins.
+        self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
         self.zoom_changed.emit(round(self.transform().m11() * 100))
 
     def zoom(self, factor):
