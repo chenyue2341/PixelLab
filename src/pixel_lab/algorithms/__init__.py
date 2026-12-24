@@ -1,0 +1,1 @@
+"""Array-based image operations."""
