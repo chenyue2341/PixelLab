@@ -27,3 +27,6 @@ Desktop.ini
 /assets/local/
 /experiments/runs/
 /exports/
+
+# Local stage evidence and handoff packages
+/handoff/
