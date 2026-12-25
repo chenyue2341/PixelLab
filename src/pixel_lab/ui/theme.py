@@ -18,6 +18,7 @@ QPushButton, QDoubleSpinBox, QToolButton {
     background: #303338; border: 1px solid #414449; border-radius: 6px;
     padding: 6px 12px; min-height: 20px; }
 QPushButton:hover, QToolButton:hover, QDoubleSpinBox:hover { background: #404449; }
+QPushButton:checked { color: #89e8c9; background: #244139; border-color: #487c70; }
 QPushButton:pressed { background: #252b2b; }
 QPushButton#primary { background: #7ee0c1; color: #0e2921; font-weight: bold; border-color: #7ee0c1; }
 QPushButton#primary:hover { background: #a0efcf; }

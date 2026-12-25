@@ -1,12 +1,12 @@
 """Document state and history for a single open image."""
 
 from dataclasses import dataclass
-from typing import Callable
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
-from pixel_lab.algorithms.geometry import rotate, rotation_size
+from pixel_lab.algorithms.geometry import crop, crop_size, rotate, rotation_size
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ class Document:
 
     @property
     def dirty(self):
-        return self.current is not self._saved or self.preview is not None
+        return self.current is not self._saved or self.pending is not None
 
     @property
     def can_undo(self):
@@ -48,19 +48,25 @@ class Document:
     def preview(self):
         return self.pending.parameter if self.pending else None
 
-    def stage(self, edit: Edit | None):
+    def stage(self, edit: Edit, identity=False):
         """Keep only parameters and a deferred renderer until apply succeeds."""
-        if edit and self.pending and self.pending.tool != edit.tool:
+        if self.pending and self.pending.tool != edit.tool:
             raise ValueError("请先应用或取消当前预览")
-        self.pending = edit
+        self.pending = None if identity else edit
 
     def preview_rotation(self, degrees: float):
         # Preview holds only an angle. Compute size arithmetically for the UI.
         height, width = self.current.shape[:2]
         size = rotation_size(width, height, degrees)
         angle = degrees % 360
-        self.stage(Edit("rotate", angle, size, lambda image: rotate(image, angle)) if angle else None)
+        self.stage(Edit("rotate", angle, size, lambda image: rotate(image, angle)), identity=angle == 0)
         return size
+
+    def preview_crop(self, box):
+        box = tuple(box)
+        size = crop_size(self.current, box)
+        edit = Edit("crop", box, size, lambda image: crop(image, box))
+        self.stage(edit, identity=size == self.current.shape[1::-1])
 
     def cancel(self):
         self.pending = None

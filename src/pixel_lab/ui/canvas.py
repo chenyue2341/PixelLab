@@ -7,7 +7,11 @@ from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
 
+from pixel_lab.ui.cropping import clamp, drag_box, hit, overlay
+
+
 class Canvas(QGraphicsView):
+    crop_changed = Signal(object)
     zoom_changed = Signal(int)
 
     def __init__(self):
@@ -17,6 +21,8 @@ class Canvas(QGraphicsView):
         self.photo.setTransformationMode(Qt.SmoothTransformation)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.box = self.gesture = self.ratio = None
+        self.setMouseTracking(True)
         self.fitting = True
         self._source = None
         tile = QPixmap(24, 24)
@@ -80,3 +86,76 @@ class Canvas(QGraphicsView):
         super().resizeEvent(event)
         if self.fitting and not self.photo.pixmap().isNull():
             self.fit()
+
+    def set_box(self, box):
+        self.box = box
+        if box is None:
+            self.gesture = None
+            self.viewport().unsetCursor()
+        self.viewport().update()
+
+    def screen_box(self):
+        l, t, r, b = self.box
+        return self.photo.deviceTransform(self.viewportTransform()).mapRect(QRectF(l, t, r-l, b-t))
+
+    def drawForeground(self, painter, rect):
+        if self.box is not None:
+            transform = self.photo.deviceTransform(self.viewportTransform())
+            overlay(painter, transform.mapRect(self.photo.boundingRect()), self.screen_box())
+
+    def pixel_point(self, pos):
+        local = self.photo.deviceTransform(self.viewportTransform()).inverted()[0].map(pos)
+        h, w = self._source.shape[:2]
+        return clamp(round(local.x()), 0, w), clamp(round(local.y()), 0, h)
+
+    def handle_at(self, event):
+        handle = hit(self.screen_box(), event.position())
+        if event.modifiers() & Qt.ShiftModifier:
+            return "new"
+        if handle == "move" and self.box == (0, 0, *self._source.shape[1::-1]):
+            return "new"
+        return handle
+
+    def mousePressEvent(self, event):
+        if self.box is not None and event.button() == Qt.LeftButton:
+            pos = event.position()
+            if event.modifiers() & Qt.ControlModifier:
+                self.gesture = ("pan", pos, None)
+                self.viewport().setCursor(Qt.ClosedHandCursor)
+            else:
+                self.gesture = (self.handle_at(event), self.pixel_point(pos), self.box)
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.box is None:
+            return super().mouseMoveEvent(event)
+        if self.gesture:
+            handle, start, box = self.gesture
+            if handle == "pan":
+                delta = event.position() - start
+                for bar, shift in ((self.horizontalScrollBar(), delta.x()),
+                                   (self.verticalScrollBar(), delta.y())):
+                    bar.setValue(bar.value() - round(shift))
+                self.gesture = ("pan", event.position(), None)
+            else:
+                new = drag_box(self._source.shape[1::-1], box, handle, start,
+                               self.pixel_point(event.position()), self.ratio)
+                if new != self.box:
+                    self.crop_changed.emit(new)
+        else:
+            handle = self.handle_at(event)
+            cursor = {"move": Qt.SizeAllCursor, "new": Qt.CrossCursor,
+                      "lt": Qt.SizeFDiagCursor, "rb": Qt.SizeFDiagCursor,
+                      "rt": Qt.SizeBDiagCursor, "lb": Qt.SizeBDiagCursor,
+                      "l": Qt.SizeHorCursor, "r": Qt.SizeHorCursor,
+                      "t": Qt.SizeVerCursor, "b": Qt.SizeVerCursor}
+            self.viewport().setCursor(cursor[handle])
+
+    def mouseReleaseEvent(self, event):
+        if self.gesture and event.button() == Qt.LeftButton:
+            self.mouseMoveEvent(event)
+            self.gesture = None
+            self.viewport().unsetCursor()
+            return
+        super().mouseReleaseEvent(event)

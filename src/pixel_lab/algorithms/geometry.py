@@ -1,4 +1,4 @@
-"""Clockwise rotation in RGB/RGBA uint8 pixel coordinates."""
+"""Cropping and clockwise rotation in RGB/RGBA uint8 pixel coordinates."""
 
 import math
 
@@ -71,3 +71,27 @@ def rotate(image: np.ndarray, degrees: float) -> np.ndarray:
     else:
         result = image
     return result.copy(order="C")
+
+
+def crop_size(image, box):
+    """Validate half-open pixel bounds without allocating the result."""
+    left, top, right, bottom = box
+    h, w = image.shape[:2]
+    if not all(isinstance(n, (int, np.integer)) for n in box) or not (
+            0 <= left < right <= w and 0 <= top < bottom <= h):
+        raise ValueError("裁剪框必须在图内且至少包含一个像素")
+    return right - left, bottom - top
+
+
+def crop(image, box):
+    """Copy all channels without resampling, including RGB under zero alpha."""
+    crop_size(image, box)
+    left, top, right, bottom = box
+    return image[top:bottom, left:right].copy()
+
+
+def fit_ratio(width, height, ratio):
+    """Largest inscribed rectangle, rounding the dependent side to a pixel."""
+    if width / height > ratio:
+        return max(1, round(height * ratio)), height
+    return width, max(1, round(width / ratio))

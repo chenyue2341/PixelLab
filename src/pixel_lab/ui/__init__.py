@@ -7,7 +7,7 @@ import cv2
 from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QGridLayout, QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
     QToolButton, QVBoxLayout, QWidget,
 )
@@ -15,12 +15,13 @@ from PySide6.QtWidgets import (
 from pixel_lab.image_io import export_image, load_image
 from pixel_lab.state import Document
 from pixel_lab.ui.canvas import Canvas
+from pixel_lab.ui.cropping import centered
 from pixel_lab.ui.icons import icon
 from pixel_lab.ui.theme import STYLE
 
 # Only registered panel factories create enabled navigation entries.
 TOOLS = (
-    ("crop", "构图", "rotation_panel"),
+    ("crop", "构图", "composition_panel"),
     ("light", "光照", None),
     ("color", "色彩", None),
     ("curve", "曲线", None),
@@ -108,6 +109,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self.pages, 1)
         body.addWidget(self.inspector)
         self.canvas = Canvas()
+        self.canvas.crop_changed.connect(self.select_box)
         self.pages.addWidget(self.welcome())
         self.pages.addWidget(self.canvas)
         layout.addWidget(self.footer())
@@ -191,7 +193,7 @@ class MainWindow(QMainWindow):
         intro.addStretch()
         return page
 
-    def rotation_panel(self):
+    def composition_panel(self):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -203,13 +205,19 @@ class MainWindow(QMainWindow):
         panel.addWidget(label("构图", "heading"))
         panel.addWidget(divider())
         title = QHBoxLayout()
-        title.addWidget(label("旋转", "file"))
+        self.rotate_tab = button("旋转", lambda: self.switch_mode(False))
+        self.crop_tab = button("裁剪", lambda: self.switch_mode(True))
+        for tab in (self.rotate_tab, self.crop_tab):
+            tab.setCheckable(True)
+            title.addWidget(tab)
+        self.rotate_tab.setChecked(True)
         title.addStretch()
-        self.reset = glyph("reset", "重置本次旋转", self.cancel_edit)
+        self.reset = glyph("reset", "重置本次旋转", self.reset_edit)
         title.addWidget(self.reset)
         panel.addLayout(title)
         inputs = QHBoxLayout()
-        inputs.addWidget(label("顺时针角度"))
+        caption = label("顺时针角度")
+        inputs.addWidget(caption)
         self.angle = QDoubleSpinBox()
         self.angle.installEventFilter(self)
         self.angle.lineEdit().installEventFilter(self)
@@ -230,11 +238,12 @@ class MainWindow(QMainWindow):
         self.slider.setAccessibleName("旋转角度滑块")
         panel.addWidget(self.slider)
         ticks = QHBoxLayout()
-        ticks.addWidget(label("0°"))
+        marks = [label(text) for text in ("0°", "180°", "360°")]
+        ticks.addWidget(marks[0])
         ticks.addStretch()
-        ticks.addWidget(label("180°"))
+        ticks.addWidget(marks[1])
         ticks.addStretch()
-        ticks.addWidget(label("360°"))
+        ticks.addWidget(marks[2])
         panel.addLayout(ticks)
         shortcuts = QHBoxLayout()
         self.counterclockwise = button("逆 90°", lambda: self.angle.setValue(270))
@@ -245,6 +254,19 @@ class MainWindow(QMainWindow):
             control.setProperty("quick", True)
             shortcuts.addWidget(control)
         panel.addLayout(shortcuts)
+        self.rotation_controls = (caption, self.angle, self.slider, *marks, *self.quick_buttons)
+        self.ratios = {}
+        grid = QGridLayout()
+        for i, name in enumerate(("自由", "原图", "1:1", "4:3", "3:4", "16:9", "9:16")):
+            control = button(name, lambda checked, key=name: self.choose_ratio(key))
+            control.setCheckable(True)
+            control.hide()
+            self.ratios[name] = control
+            grid.addWidget(control, i // 3, i % 3)
+        panel.addLayout(grid)
+        self.crop_hint = label("拖动选区或边角，Shift 拖动重画\nCtrl 拖动画布")
+        self.crop_hint.hide()
+        panel.addWidget(self.crop_hint)
         self.result_size = label("应用后  —")
         panel.addWidget(self.result_size)
         self.angle.valueChanged.connect(self.change_angle)
@@ -296,7 +318,7 @@ class MainWindow(QMainWindow):
     def refresh(self):
         doc = self.document
         active = doc is not None
-        for control in (self.minus, self.plus, self.fit, self.angle, self.slider, *self.quick_buttons):
+        for control in (self.rotate_tab, self.crop_tab, self.minus, self.plus, self.fit, self.angle, self.slider, *self.quick_buttons):
             control.setEnabled(active)
         if not active:
             for control in (self.reset, self.apply, self.cancel, self.export, self.undo,
@@ -322,16 +344,19 @@ class MainWindow(QMainWindow):
         self.result_size.setText(f"应用后  {w} × {h} px")
         self.info.setToolTip("")
         self.canvas.preview_rotation(edit.parameter if edit and edit.tool == "rotate" else 0)
-        self.reset.setEnabled(self.angle.value() != 0)
+        cropping = self.canvas.box is not None
+        self.reset.setEnabled(cropping or self.angle.value() != 0)
+        self.crop_tab.setEnabled(cropping or not previewing)
+        self.rotate_tab.setEnabled(not cropping or not previewing)
         self.apply.setEnabled(previewing)
-        self.cancel.setEnabled(previewing)
+        self.cancel.setEnabled(previewing or cropping)
         self.export.setEnabled(not previewing)
         self.undo.setEnabled(not previewing and doc.can_undo)
         self.redo.setEnabled(not previewing and doc.can_redo)
         self.restore.setEnabled(not previewing and doc.current is not doc.original)
         self.setWindowTitle(f"{doc.source.name}  {'*' if doc.dirty else ''} — PixelLab")
         self.indicator.setText("预览中" if previewing else "未导出" if doc.dirty else "已保存")
-        self.info.setText("预览中，应用后可导出。" if previewing else "棋盘格仅为预览背景。")
+        self.info.setText("请先应用或取消，再切换工具。" if previewing else "棋盘格仅为预览背景。")
 
     def confirm_discard(self):
         if not self.document or not self.document.dirty:
@@ -359,6 +384,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "打开失败", f"请选择有效的 PNG 或 JPEG 图片。\n{error}")
             return
         self.reset_angle()
+        self.switch_mode(False)
         self.canvas.fitting = True
         self.refresh()
 
@@ -393,6 +419,46 @@ class MainWindow(QMainWindow):
         self.info.setText("导出成功")
         self.info.setToolTip(str(target))
 
+    def switch_mode(self, cropping):
+        self.crop_tab.setChecked(cropping)
+        self.rotate_tab.setChecked(not cropping)
+        for widget in self.rotation_controls:
+            widget.setVisible(not cropping)
+        for control in (*self.ratios.values(), self.crop_hint):
+            control.setVisible(cropping)
+        self.reset.setToolTip("重置裁剪框" if cropping else "重置本次旋转")
+        if cropping:
+            if self.canvas.box is None:
+                self.reset_angle()
+                self.choose_ratio("自由")
+        else:
+            self.canvas.set_box(None)
+            self.refresh_preview()
+
+    def choose_ratio(self, name):
+        for key, control in self.ratios.items():
+            control.setChecked(key == name)
+        h, w = self.document.current.shape[:2]
+        ratio = None
+        if name == "原图":
+            ratio = w / h
+        elif name != "自由":
+            a, b = map(int, name.split(":"))
+            ratio = a / b
+        self.canvas.ratio = ratio
+        self.select_box(centered((w, h), ratio))
+
+    def select_box(self, box):
+        self.document.preview_crop(box)
+        self.canvas.set_box(box)
+        self.refresh_preview()
+
+    def reset_edit(self):
+        if self.canvas.box is None:
+            self.cancel_edit()
+        else:
+            self.choose_ratio("自由")
+
     def reset_angle(self):
         with QSignalBlocker(self.angle), QSignalBlocker(self.slider):
             self.angle.setValue(0)
@@ -418,21 +484,26 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "应用失败", str(error) or "内存不足，请缩小图片后重试")
             return
         self.reset_angle()
+        self.switch_mode(False)
         self.refresh()
 
     def cancel_edit(self):
         self.reset_angle()
         self.document.cancel()
+        self.switch_mode(False)
         self.refresh()
 
     def undo_edit(self):
+        self.switch_mode(False)
         self.document.undo()
         self.refresh()
 
     def redo_edit(self):
+        self.switch_mode(False)
         self.document.redo()
         self.refresh()
 
     def restore_original(self):
+        self.switch_mode(False)
         self.document.restore()
         self.refresh()
