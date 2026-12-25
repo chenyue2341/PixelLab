@@ -1,6 +1,8 @@
 # PixelLab 项目状态
 
-当前 P2.2A 完成，P2.1 工程通过，总控授权 P2.2A/B。光照 92 项通过，[验收](docs/P2_2A_VALIDATION.md)。
+当前停在 P2.2。BAS-03 至 BAS-08 工程自动验收通过，97 项通过，真人 PENDING。见 [验收](docs/P2_2_VALIDATION.md)、[人工单](docs/P2_2_MANUAL.md)。本地 handoff/P2_2_HANDOFF_FOR_GPT.md、handoff/P2_2_EVIDENCE.zip。尚未进入 P2.3。
+
+P2.2A 已单独交接，P2.1 工程通过，总控授权 P2.2A/B。光照 92 项通过，[验收](docs/P2_2A_VALIDATION.md)。
 
 P2.1 历史记录。用户确认 P1.4 体验满意并通过总控审查，已授权 P2.1。历史人工单保留原始状态。
 

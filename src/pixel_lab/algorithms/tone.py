@@ -50,3 +50,17 @@ def light(image, sense=0, brightness=0, ev=0, contrast=0):
         shifted = np.clip(levels + brightness, 0, 255)
         image = map_rgb(image, byte(128 + (shifted - 128) * (1 + contrast / 100)))
     return image
+
+
+def curve_lut(points):
+    """Fixed endpoints; reject ambiguous or unsorted internal knots."""
+    points = tuple(points)
+    if len(points) < 2 or points[0] != (0, 0) or points[-1] != (255, 255):
+        raise ValueError("曲线须包含固定端点")
+    if any(not isinstance(v, (int, np.integer)) or not 0 <= v <= 255
+           for pair in points for v in pair):
+        raise ValueError("控制点必须是 0–255 的整数")
+    x, y = zip(*points)
+    if any(a >= b for a, b in zip(x, x[1:])):
+        raise ValueError("输入坐标必须严格递增")
+    return byte(np.interp(np.arange(256), x, y))

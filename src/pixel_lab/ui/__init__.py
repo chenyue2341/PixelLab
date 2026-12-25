@@ -17,6 +17,7 @@ from pixel_lab.state import Document
 from pixel_lab.ui.canvas import Canvas
 from pixel_lab.ui.cropping import centered
 from pixel_lab.ui.icons import icon
+from pixel_lab.ui.curves import CurvePage
 from pixel_lab.ui.tonal import LightPage, TonePage
 from pixel_lab.ui.theme import STYLE
 
@@ -25,7 +26,7 @@ TOOLS = (
     ("crop", "构图", "composition_panel"),
     ("light", "光照", "light_panel"),
     ("color", "色彩", None),
-    ("curve", "曲线", None),
+    ("curve", "曲线", "curve_panel"),
     ("detail", "细节", None),
     ("face", "人像", None),
     ("type", "文字", None),
@@ -181,6 +182,10 @@ class MainWindow(QMainWindow):
         col.addStretch()
         return rail
 
+    def curve_panel(self):
+        self.curve = CurvePage(self)
+        return self.curve
+
     def light_panel(self):
         self.light = LightPage(self)
         return self.light
@@ -201,8 +206,9 @@ class MainWindow(QMainWindow):
         except (MemoryError, ValueError, cv2.error) as error:
             self.cancel_edit()
             QMessageBox.warning(self, "预览失败", str(error) or "内存不足")
-            return
+            return None
         self.refresh_preview()
+        return pixels
 
     def welcome(self):
         page = QWidget(objectName="empty")

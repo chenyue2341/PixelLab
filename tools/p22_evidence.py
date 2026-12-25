@@ -5,16 +5,18 @@ from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from pixel_lab.algorithms.histogram import distribution
 from pixel_lab.algorithms.tone import light
 from pixel_lab.ui import MainWindow
 
 
 def capture():
-    folder = Path("handoff/P2_2A")
+    folder = Path("handoff/P2_2")
     folder.mkdir(parents=True, exist_ok=True)
     source = folder / "target.png"
     y, x = np.indices((480, 720))
@@ -48,6 +50,26 @@ def capture():
     ramp = np.repeat(np.array([0, 64, 128, 192, 255], np.uint8)[None, :, None], 3, 2)
     for params in (dict(sense=100), dict(brightness=80), dict(ev=1), dict(ev=-1), dict(contrast=50)):
         print(params, light(ramp, **params)[0, :, 0].tolist())
+    w.undo.click()
+    w.nav["curve"].click()
+    QTest.qWait(100)
+    graph = w.curve.graph
+    QTest.mouseClick(graph, Qt.LeftButton, pos=graph.screen(105, 156).toPoint())
+    print("knots", graph.points)
+    save("curve")
+    w.undo.click()
+    w.curve.toggle.click()
+    QTest.qWait(100)
+    assert w.curve.chart.grab().save(str(folder / "histogram.png"))
+    columns = [np.arange(256)]
+    for name, image in (("current", w.document.current), ("preview", w.canvas._source)):
+        hist, cdf = distribution(image)
+        bins = np.flatnonzero(hist)
+        print(name, "count", hist.sum(), "min/max", bins[0], bins[-1], "CDF end", cdf[-1])
+        columns.extend([hist, cdf])
+    np.savetxt(folder / "histogram.txt", np.column_stack(columns),
+               fmt="%d %d %.10f %d %.10f", header="Y count_before cdf_before count_after cdf_after")
+    save("equalized")
     w.document = None
     w.close()
 

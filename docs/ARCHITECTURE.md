@@ -74,3 +74,9 @@ geometry.crop_size 拒绝非整数、空框、反向或越界框。crop 复制 u
 ## P2.2A 光照和同尺寸预览
 
 Document.preview_pixels 从只读 current 同步计算全尺寸候选，逐值相同则移除 pending，否则 Edit 持有该候选。画布只替换图元像素，同尺寸不重新适应。应用复用候选，取消释放并显示 current。没有异步结果竞争。计算顺序和公式见 [光照验收](P2_2A_VALIDATION.md)。
+
+## P2.2B 曲线和亮度统计
+
+ui/curves.py 持有整数控制点，固定 (0,0)、(255,255)，内部点横坐标限于左右邻点之间至少差 1。同横坐标更新已有点。算法层拒绝乱序、越界和重复。相邻点之间 LUT[x]=round(y0+(x−x0)(y1−y0)/(x1−x0))，NumPy interp 生成 256 项，OpenCV LUT 逐 RGB 通道查同一张表。曲线之后可选亮度均衡，仍是一次 Edit。
+
+histogram.distribution 对 RGB 全像素、RGBA 的 Alpha>0 像素各计一次。Y 采用 RGB2GRAY 编码亮度，bincount 得 256 档 H，int64 累加 S，CDF=S/N。无参与者时全零。令 m 为第一个非空档的累计数，N=m 或 N=0 直接返回。否则 T=clip(round(255(S−m)/(N−m)),0,255)。先取累计数之差再相除，避免相近浮点 CDF 相减。用有符号 T[Y]−Y 同加三通道，色差在未截断时保留，超出色域则截断，重新统计实际输出。Alpha 和全透明 RGB 不动。

@@ -72,7 +72,7 @@ def test_real_history_shortcuts(editor, focus):
 
 
 def test_only_available_tools_navigate(editor):
-    pages = ["crop", "light"]
+    pages = ["crop", "light", "curve"]
     assert editor.inspector.count() == len(pages)
     assert len(editor.nav) == 7
     for name, tool in editor.nav.items():
