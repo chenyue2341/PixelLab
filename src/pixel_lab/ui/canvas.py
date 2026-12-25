@@ -42,10 +42,11 @@ class Canvas(QGraphicsView):
             painter.fillRect(bounds, self.transparency)
             painter.restore()
 
-    def display(self, pixels):
+    def display(self, pixels, *, refit=False):
         """Install one committed frame; angle changes do not enter this path."""
         if pixels is self._source:
             return
+        same_size = self._source is not None and self._source.shape[:2] == pixels.shape[:2]
         height, width, channels = pixels.shape
         fmt = QImage.Format_RGBA8888 if channels == 4 else QImage.Format_RGB888
         view = QImage(pixels.data, width, height, pixels.strides[0], fmt)
@@ -57,7 +58,7 @@ class Canvas(QGraphicsView):
         # The diameter encloses the whole pixel rectangle at every angle.
         side = math.ceil(math.hypot(width, height))
         self.scene().setSceneRect(QRectF(-side / 2, -side / 2, side, side))
-        if self.fitting:
+        if self.fitting and (not same_size or refit):
             self.fit()
 
     def preview_rotation(self, degrees):

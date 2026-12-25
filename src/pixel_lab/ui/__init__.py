@@ -17,12 +17,13 @@ from pixel_lab.state import Document
 from pixel_lab.ui.canvas import Canvas
 from pixel_lab.ui.cropping import centered
 from pixel_lab.ui.icons import icon
+from pixel_lab.ui.tonal import LightPage, TonePage
 from pixel_lab.ui.theme import STYLE
 
 # Only registered panel factories create enabled navigation entries.
 TOOLS = (
     ("crop", "构图", "composition_panel"),
-    ("light", "光照", None),
+    ("light", "光照", "light_panel"),
     ("color", "色彩", None),
     ("curve", "曲线", None),
     ("detail", "细节", None),
@@ -173,12 +174,35 @@ class MainWindow(QMainWindow):
                 self.inspector.addWidget(page)
                 control.setCheckable(True)
                 group.addButton(control)
-                control.clicked.connect(lambda checked, target=page: self.inspector.setCurrentWidget(target))
+                control.clicked.connect(lambda checked, target=page: self.select_page(target))
                 control.setChecked(self.inspector.currentWidget() is page)
             col.addWidget(control)
             self.nav[name] = control
         col.addStretch()
         return rail
+
+    def light_panel(self):
+        self.light = LightPage(self)
+        return self.light
+
+    def select_page(self, page):
+        if self.inspector.currentWidget() is page:
+            return
+        if self.document:
+            self.switch_mode(False)
+        self.inspector.setCurrentWidget(page)
+        if isinstance(page, TonePage):
+            page.clear()
+
+    def preview_pixels(self, tool, params, transform):
+        try:
+            pixels = self.document.preview_pixels(tool, params, transform)
+            self.canvas.display(pixels)
+        except (MemoryError, ValueError, cv2.error) as error:
+            self.cancel_edit()
+            QMessageBox.warning(self, "预览失败", str(error) or "内存不足")
+            return
+        self.refresh_preview()
 
     def welcome(self):
         page = QWidget(objectName="empty")
@@ -315,11 +339,16 @@ class MainWindow(QMainWindow):
                 return True
         return super().eventFilter(watched, event)
 
-    def refresh(self):
+    def refresh(self, *, refit=False):
         doc = self.document
         active = doc is not None
         for control in (self.rotate_tab, self.crop_tab, self.minus, self.plus, self.fit, self.angle, self.slider, *self.quick_buttons):
             control.setEnabled(active)
+        page = self.inspector.currentWidget()
+        for i in range(1, self.inspector.count()):
+            self.inspector.widget(i).setEnabled(active)
+        if active and isinstance(page, TonePage):
+            page.clear()
         if not active:
             for control in (self.reset, self.apply, self.cancel, self.export, self.undo,
                             self.redo, self.restore):
@@ -330,7 +359,7 @@ class MainWindow(QMainWindow):
         pixels = doc.current
         self.pages.setCurrentWidget(self.canvas)
         self.filename.set_name(doc.source.name)
-        self.canvas.display(pixels)
+        self.canvas.display(pixels, refit=refit)
         h, w, channels = pixels.shape
         self.refresh_preview()
         mode = "RGBA" if channels == 4 else "RGB"
@@ -340,6 +369,9 @@ class MainWindow(QMainWindow):
         doc = self.document
         edit = doc.pending
         previewing = edit is not None
+        for name, _, factory in TOOLS:
+            if factory:
+                self.nav[name].setEnabled(not previewing or self.nav[name].isChecked())
         w, h = edit.size if edit else doc.current.shape[1::-1]
         self.result_size.setText(f"应用后  {w} × {h} px")
         self.info.setToolTip("")
@@ -386,7 +418,7 @@ class MainWindow(QMainWindow):
         self.reset_angle()
         self.switch_mode(False)
         self.canvas.fitting = True
-        self.refresh()
+        self.refresh(refit=True)
 
     def export_image(self):
         doc = self.document

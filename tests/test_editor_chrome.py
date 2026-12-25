@@ -72,13 +72,17 @@ def test_real_history_shortcuts(editor, focus):
 
 
 def test_only_available_tools_navigate(editor):
-    assert editor.inspector.count() == 1
+    pages = ["crop", "light"]
+    assert editor.inspector.count() == len(pages)
     assert len(editor.nav) == 7
     for name, tool in editor.nav.items():
-        assert tool.isEnabled() == (name == "crop")
+        assert tool.isEnabled() == (name in pages)
         assert not tool.icon().isNull()
+        previous = editor.inspector.currentIndex()
         tool.click()
-        assert editor.inspector.currentIndex() == 0
+        expected = pages.index(name) if name in pages else previous
+        assert editor.inspector.currentIndex() == expected
+    editor.nav["crop"].click()
     assert editor.nav["crop"].isChecked()
 
 

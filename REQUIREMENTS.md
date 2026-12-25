@@ -21,6 +21,8 @@ P1.4 对 UI-01、PRJ-01 至 PRJ-04 和 BAS-02 追加 GUI 复核。tests/test_edi
 
 ## 基础功能（§3）
 
+BAS-03 至 BAS-06 在 algorithms/tone.py 和 ui/tonal.py 实现，[P2.2A 自动验收通过](docs/P2_2A_VALIDATION.md)。
+
 | 编号 | 功能 | 模块 | 验收标准 |
 | --- | --- | --- | --- |
 | BAS-01 | 构图（裁剪） | `ui`、`algorithms.geometry` | 选区限于图内，应用后尺寸与切片逐值一致。P2.1 由 ui/cropping.py、ui/canvas.py、state 和 geometry.crop 实现，含比例、历史和全尺寸导出。[自动通过](docs/P2_1_VALIDATION.md) · [人工待验](docs/P2_1_MANUAL.md) |

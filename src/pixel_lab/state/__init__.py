@@ -54,6 +54,16 @@ class Document:
             raise ValueError("请先应用或取消当前预览")
         self.pending = None if identity else edit
 
+    def preview_pixels(self, tool, parameters, transform):
+        """Cache the exact full-size candidate. No-op previews preserve redo."""
+        pixels = transform(self.current)
+        if pixels.shape != self.current.shape or pixels.dtype != self.current.dtype:
+            raise ValueError("调色预览必须保持原尺寸和数据类型")
+        same = pixels is self.current or np.array_equal(pixels, self.current)
+        pixels.setflags(write=False)
+        self.stage(Edit(tool, parameters, pixels.shape[1::-1], lambda _: pixels), identity=same)
+        return self.current if same else pixels
+
     def preview_rotation(self, degrees: float):
         # Preview holds only an angle. Compute size arithmetically for the UI.
         height, width = self.current.shape[:2]
