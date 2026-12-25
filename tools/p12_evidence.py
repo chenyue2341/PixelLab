@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from pixel_lab.algorithms.geometry import rotate
 from pixel_lab.ui import MainWindow
 
 
@@ -55,14 +56,14 @@ def collect():
             editor.angle.setValue(angle)
             app.processEvents()
             elapsed = (time.perf_counter() - start) * 1000
-            preview = doc.preview
-            expected = np.rot90(pixels, -1) if angle == 90 else preview
+            assert doc.preview == angle and editor.canvas.photo.rotation() == angle
             assert editor.slider.value() == round(angle * 10)
             assert not editor.export.isEnabled()
             QTest.qWait(80)
             assert editor.isVisible() and editor.grab().save(str(out / f"{tag}-window.png"))
             editor.apply.click()
-            assert doc.current is preview
+            preview = doc.current
+            expected = np.rot90(pixels, -1) if angle == 90 else rotate(pixels, angle)
             result = {"clockwise": angle, "preview_ms": round(elapsed, 2),
                       "width": preview.shape[1], "height": preview.shape[0]}
             if preview.shape[2] == 4:

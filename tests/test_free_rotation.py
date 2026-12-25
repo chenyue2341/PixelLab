@@ -97,11 +97,12 @@ def test_identity_and_multiple_previews():
     assert not doc.dirty and not doc.can_undo and doc.preview is None
     for angle in [30, 45, 73.5]:
         doc.preview_rotation(angle)
-    np.testing.assert_array_equal(doc.preview, rotate(pixels, 73.5))
+    assert doc.preview == 73.5
     doc.apply()
+    np.testing.assert_array_equal(doc.current, rotate(pixels, 73.5))
     applied = doc.current
     doc.preview_rotation(15)
-    np.testing.assert_array_equal(doc.preview, rotate(applied, 15))
+    assert doc.preview == 15 and doc.current is applied
     doc.cancel()
     doc.undo()
     assert doc.current is doc.original and not doc.can_undo

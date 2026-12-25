@@ -49,7 +49,7 @@ def test_reduced_view_full_size_export(tmp_path, monkeypatch):
         assert editor.canvas.transform().m11() < 1
         editor.clockwise.click()
         expected = np.rot90(rgba, -1)
-        np.testing.assert_array_equal(doc.preview, expected)
+        assert doc.preview == 90 and editor.canvas.photo.rotation() == 90
         editor.fit.click()
         capture("preview-small")
         editor.cancel.click()

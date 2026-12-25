@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pixel_lab.algorithms.geometry import rotate
+from pixel_lab.algorithms.geometry import rotate, rotation_size
 
 
 class Document:
@@ -35,7 +35,11 @@ class Document:
         self._saved = self.current
 
     def preview_rotation(self, degrees: float):
-        self.preview = rotate(self.current, degrees) if degrees % 360 else None
+        # Preview holds only an angle. Compute size arithmetically for the UI.
+        height, width = self.current.shape[:2]
+        size = rotation_size(width, height, degrees)
+        self.preview = degrees % 360 or None
+        return size
 
     def cancel(self):
         self.preview = None
@@ -58,7 +62,7 @@ class Document:
 
     def apply(self):
         if self.preview is not None:
-            self._commit(self.preview)
+            self._commit(rotate(self.current, self.preview))
 
     def restore(self):
         self._commit(self.original)

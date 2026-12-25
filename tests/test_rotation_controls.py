@@ -43,7 +43,7 @@ def test_bidirectional_and_actions(window):
                            (window.half_turn, 180)]:
         control.click()
         assert window.slider.value() == angle * 10
-        np.testing.assert_array_equal(doc.preview, np.rot90(doc.original, -angle // 90))
+        assert doc.preview == angle and window.canvas.photo.rotation() == angle
     window.slider.setValue(3600)
     assert window.angle.value() == 360
     assert not window.apply.isEnabled() and not doc.dirty and not doc.can_undo
@@ -59,11 +59,11 @@ def test_drag_preview_history_and_reset(window):
     for position in (100, 150, 300, 450):
         window.slider.setValue(position)
     QTest.qWait(80)
-    np.testing.assert_array_equal(doc.preview, rotate(doc.original, 45))
+    assert doc.preview == 45 and window.canvas.photo.rotation() == 45
     window.slider.setValue(735)
     window.slider.setSliderDown(False)
     expected = rotate(doc.original, 73.5)
-    np.testing.assert_array_equal(doc.preview, expected)
+    assert doc.preview == 73.5 and window.canvas.photo.rotation() == 73.5
     assert doc.current is doc.original and not doc.can_undo
     window.apply.click()
     assert window.angle.value() == 0 and window.slider.value() == 0
@@ -87,7 +87,9 @@ def test_typed_angle(window):
     QTest.keyClicks(window.angle, "73.5")
     assert window.slider.value() == 735
     assert window.angle.value() == 73.5
-    np.testing.assert_array_equal(window.document.preview, rotate(window.document.original, 73.5))
+    assert window.canvas.photo.rotation() == 73.5
+    window.apply.click()
+    np.testing.assert_array_equal(window.document.current, rotate(window.document.original, 73.5))
 
 
 def test_drag_cancel_stops_pending_preview(window):

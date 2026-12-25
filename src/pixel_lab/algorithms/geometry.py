@@ -6,13 +6,22 @@ import cv2
 import numpy as np
 
 
+def rotation_size(width: int, height: int, degrees: float) -> tuple[int, int]:
+    """Full-resolution bounding box without generating any pixels."""
+    if not math.isfinite(degrees):
+        raise ValueError("旋转角度必须是有限数值")
+    if degrees % 90 == 0:
+        return (height, width) if degrees % 180 else (width, height)
+    radians = math.radians(degrees % 360)
+    c, s = abs(math.cos(radians)), abs(math.sin(radians))
+    return math.ceil(width * c + height * s), math.ceil(width * s + height * c)
+
+
 def expanded_transform(width: int, height: int, degrees: float):
     """Forward affine matrix and (width, height) including pixel footprints."""
     center = ((width - 1) / 2, (height - 1) / 2)
     matrix = cv2.getRotationMatrix2D(center, -degrees, 1.0)
-    cosine, sine = abs(matrix[0, 0]), abs(matrix[0, 1])
-    out_w = math.ceil(width * cosine + height * sine)
-    out_h = math.ceil(width * sine + height * cosine)
+    out_w, out_h = rotation_size(width, height, degrees)
     matrix[0, 2] += (out_w - width) / 2
     matrix[1, 2] += (out_h - height) / 2
     return matrix, (out_w, out_h)

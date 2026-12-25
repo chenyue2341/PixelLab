@@ -50,7 +50,9 @@ def test_edit_workflow(editor, tmp_path, monkeypatch):
     editor.fit.click()
     assert editor.canvas.fitting
     editor.clockwise.click()
-    assert editor.canvas.photo.pixmap().size().toTuple() == (4, 5)
+    assert editor.canvas.photo.pixmap().size().toTuple() == (5, 4)
+    assert editor.canvas.photo.sceneBoundingRect().size().toTuple() == (4, 5)
+    assert editor.result_size.text().endswith("4 × 5 px")
     assert not editor.export.isEnabled()
     editor.cancel.click()
     assert not doc.dirty

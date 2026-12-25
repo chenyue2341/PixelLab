@@ -1,6 +1,8 @@
 """Display-only zoom and pan for the editor canvas."""
 
-from PySide6.QtCore import Qt, Signal
+import math
+
+from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
@@ -16,7 +18,7 @@ class Canvas(QGraphicsView):
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.fitting = True
-        self.has_alpha = False
+        self._source = None
         tile = QPixmap(24, 24)
         tile.fill(QColor("#3b414b"))
         with QPainter(tile) as painter:
@@ -26,7 +28,7 @@ class Canvas(QGraphicsView):
 
     def drawBackground(self, painter, rect):
         super().drawBackground(painter, rect)
-        if self.has_alpha:
+        if self._source is not None:
             # Keep checks at a readable scale regardless of image zoom.
             bounds = painter.worldTransform().mapRect(self.sceneRect())
             painter.save()
@@ -35,14 +37,26 @@ class Canvas(QGraphicsView):
             painter.restore()
 
     def display(self, pixels):
+        """Install one committed frame; angle changes do not enter this path."""
+        if pixels is self._source:
+            return
         height, width, channels = pixels.shape
-        self.has_alpha = channels == 4
         fmt = QImage.Format_RGBA8888 if channels == 4 else QImage.Format_RGB888
         view = QImage(pixels.data, width, height, pixels.strides[0], fmt)
         self.photo.setPixmap(QPixmap.fromImage(view.copy()))
-        self.setSceneRect(self.photo.boundingRect())
+        self.photo.setPos(-width / 2, -height / 2)
+        self.photo.setTransformOriginPoint(width / 2, height / 2)
+        self.photo.setRotation(0)
+        self._source = pixels
+        # The diameter encloses the whole pixel rectangle at every angle.
+        side = math.ceil(math.hypot(width, height))
+        self.scene().setSceneRect(QRectF(-side / 2, -side / 2, side, side))
         if self.fitting:
             self.fit()
+
+    def preview_rotation(self, degrees):
+        # Positive rotation in Qt's downward-y coordinate system is clockwise.
+        self.photo.setRotation(degrees)
 
     def fit(self):
         self.fitting = True

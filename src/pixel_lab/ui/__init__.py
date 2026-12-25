@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 import cv2
-from PySide6.QtCore import Qt, QSignalBlocker, QTimer
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QDoubleSpinBox, QSlider, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
@@ -150,13 +150,10 @@ class MainWindow(QMainWindow):
             control.setProperty("quick", True)
             shortcuts.addWidget(control)
         panel.addLayout(shortcuts)
-        self.result_size = label("旋转后  —")
+        self.result_size = label("应用后  —")
         panel.addWidget(self.result_size)
         self.angle.valueChanged.connect(self.change_angle)
         self.slider.valueChanged.connect(lambda value: self.angle.setValue(value / 10))
-        self.preview_timer = QTimer(self, singleShot=True, interval=32)
-        self.preview_timer.timeout.connect(self.preview)
-        self.slider.sliderReleased.connect(self.finish_drag)
         actions = QHBoxLayout()
         self.cancel = button("取消", self.cancel_edit, "Esc")
         self.apply = button("应用", self.apply_edit, "Return", True)
@@ -191,35 +188,40 @@ class MainWindow(QMainWindow):
     def refresh(self):
         doc = self.document
         active = doc is not None
-        previewing = active and doc.preview is not None
         for control in (self.minus, self.plus, self.fit, self.angle, self.slider, *self.quick_buttons):
             control.setEnabled(active)
-        self.reset.setEnabled(active and self.angle.value() != 0)
-        self.apply.setEnabled(previewing)
-        self.cancel.setEnabled(previewing)
-        self.export.setEnabled(active and not previewing)
-        self.undo.setEnabled(active and not previewing and doc.can_undo)
-        self.redo.setEnabled(active and not previewing and doc.can_redo)
-        self.restore.setEnabled(active and not previewing and doc.current is not doc.original)
         if not active:
+            for control in (self.reset, self.apply, self.cancel, self.export, self.undo,
+                            self.redo, self.restore):
+                control.setEnabled(False)
             self.size_label.setText("尚未打开图片")
             return
-        pixels = doc.preview if previewing else doc.current
+        pixels = doc.current
         self.pages.setCurrentWidget(self.canvas)
         self.canvas.display(pixels)
         h, w, channels = pixels.shape
-        self.result_size.setText(f"旋转后  {w} × {h} px")
+        self.result_size.setText(f"应用后  {w} × {h} px")
+        self.refresh_preview()
         mode = "RGBA" if channels == 4 else "RGB"
-        status = "预览中" if previewing else "未导出" if doc.dirty else "已同步"
-        self.size_label.setText(f"{w} × {h} px    ·    {mode}    ·    {status}")
+        status = "未导出" if doc.dirty else "已同步"
+        self.size_label.setText(f"当前 {w} × {h} px    ·    {mode}    ·    {status}")
+
+    def refresh_preview(self):
+        doc = self.document
+        previewing = doc.preview is not None
+        self.canvas.preview_rotation(doc.preview or 0)
+        self.reset.setEnabled(self.angle.value() != 0)
+        self.apply.setEnabled(previewing)
+        self.cancel.setEnabled(previewing)
+        self.export.setEnabled(not previewing)
+        self.undo.setEnabled(not previewing and doc.can_undo)
+        self.redo.setEnabled(not previewing and doc.can_redo)
+        self.restore.setEnabled(not previewing and doc.current is not doc.original)
         self.setWindowTitle(f"{doc.source.name}  {'*' if doc.dirty else ''} — PixelLab")
-        hint = "预览中，应用后可导出。" if previewing else "拖动滑块或输入角度预览。"
-        if channels == 4:
-            hint += "\n棋盘格表示透明区域。"
-        self.info.setText(hint)
+        self.info.setText("预览中，应用后可导出。\n棋盘格仅为预览背景。" if previewing
+                          else "棋盘格是固定预览区。\n应用时按旋转外框生成图片。")
 
     def confirm_discard(self):
-        self.finish_drag()
         if not self.document or not self.document.dirty:
             return True
         answer = QMessageBox.question(
@@ -277,7 +279,6 @@ class MainWindow(QMainWindow):
         self.info.setText(f"已导出到 {target}")
 
     def reset_angle(self):
-        self.preview_timer.stop()
         with QSignalBlocker(self.angle), QSignalBlocker(self.slider):
             self.angle.setValue(0)
             self.slider.setValue(0)
@@ -285,36 +286,23 @@ class MainWindow(QMainWindow):
     def change_angle(self, degrees):
         with QSignalBlocker(self.slider):
             self.slider.setValue(round(degrees * 10))
-        if self.slider.isSliderDown() and degrees % 90:
-            # At most one outstanding preview. Do not restart on every move.
-            if not self.preview_timer.isActive():
-                self.preview_timer.start()
-            for control in (self.export, self.undo, self.redo, self.restore):
-                control.setEnabled(False)
-            for control in (self.reset, self.cancel, self.apply):
-                control.setEnabled(True)
-        else:
-            self.preview()
-
-    def finish_drag(self):
-        if self.preview_timer.isActive():
-            self.preview()
-
-    def preview(self):
-        self.preview_timer.stop()
         if self.document is None:
             return
         try:
-            self.document.preview_rotation(self.angle.value())
-        except (ValueError, MemoryError, cv2.error) as error:
+            w, h = self.document.preview_rotation(degrees)
+        except ValueError as error:
             self.cancel_edit()
-            QMessageBox.warning(self, "旋转失败", str(error) or "内存不足，请缩小图片后重试")
+            QMessageBox.warning(self, "旋转失败", str(error))
             return
-        self.refresh()
+        self.result_size.setText(f"应用后  {w} × {h} px")
+        self.refresh_preview()
 
     def apply_edit(self):
-        self.finish_drag()
-        self.document.apply()
+        try:
+            self.document.apply()
+        except (ValueError, MemoryError, cv2.error) as error:
+            QMessageBox.warning(self, "旋转失败", str(error) or "内存不足，请缩小图片后重试")
+            return
         self.reset_angle()
         self.refresh()
 

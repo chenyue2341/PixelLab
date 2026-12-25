@@ -26,12 +26,14 @@ def test_preview_isolated_and_history_branches():
     doc = Document(Path("a.png"), SAMPLE)
     doc.preview_rotation(90)
     doc.preview_rotation(180)
-    np.testing.assert_array_equal(doc.preview, SAMPLE[::-1, ::-1])
+    assert doc.preview == 180
+    assert doc.current is doc.original
     doc.cancel()
     assert not doc.dirty and not doc.can_undo
     doc.preview_rotation(90)
-    first = doc.preview
     doc.apply()
+    first = doc.current
+    np.testing.assert_array_equal(first, np.rot90(SAMPLE, -1))
     doc.apply()
     assert doc.current is first and doc.dirty
     doc.undo()
