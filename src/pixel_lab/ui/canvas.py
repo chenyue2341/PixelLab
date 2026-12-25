@@ -20,10 +20,10 @@ class Canvas(QGraphicsView):
         self.fitting = True
         self._source = None
         tile = QPixmap(24, 24)
-        tile.fill(QColor("#3b414b"))
+        tile.fill(QColor("#34373b"))
         with QPainter(tile) as painter:
             for origin in (0, 12):
-                painter.fillRect(origin, origin, 12, 12, QColor("#2c313b"))
+                painter.fillRect(origin, origin, 12, 12, QColor("#292c30"))
         self.transparency = QBrush(tile)
 
     def drawBackground(self, painter, rect):

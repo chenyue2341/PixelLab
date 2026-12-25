@@ -4,42 +4,45 @@ from pathlib import Path
 
 from PIL import Image
 import cv2
-from PySide6.QtCore import Qt, QSignalBlocker
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QDoubleSpinBox, QSlider, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QButtonGroup, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from pixel_lab.image_io import export_image, load_image
 from pixel_lab.state import Document
 from pixel_lab.ui.canvas import Canvas
+from pixel_lab.ui.icons import icon
+from pixel_lab.ui.theme import STYLE
+
+# Only registered panel factories create enabled navigation entries.
+TOOLS = (
+    ("crop", "构图", "rotation_panel"),
+    ("light", "光照", None),
+    ("color", "色彩", None),
+    ("curve", "曲线", None),
+    ("detail", "细节", None),
+    ("face", "人像", None),
+    ("type", "文字", None),
+)
+
+
+class FileLabel(QLabel):
+    """Elide long document titles without imposing a minimum editor width."""
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(self.toolTip(), Qt.ElideMiddle, self.width()))
+
+    def set_name(self, name):
+        self.setToolTip(name)
+        self.setText(self.fontMetrics().elidedText(name, Qt.ElideMiddle, self.width()))
+
 
 FILTERS = "图片 (*.png *.jpg *.jpeg)"
-STYLE = """
-QWidget { background: #191c23; color: #edf0f6; font: 14px "Microsoft YaHei UI"; }
-QFrame#bar, QFrame#tools, QLabel { background: transparent; }
-QFrame#bar { border-bottom: 1px solid #383d47; }
-QFrame#tools { border-left: 1px solid #383d47; }
-QLabel#brand { font: bold 22px "Segoe UI"; color: #84e5c4; }
-QLabel#heading { font-size: 19px; font-weight: bold; }
-QLabel#muted { color: #a8afbd; font-size: 13px; }
-QPushButton, QDoubleSpinBox { background: #2b303b; border: 1px solid #414754;
-    border-radius: 6px; padding: 8px 13px; }
-QPushButton:hover, QDoubleSpinBox:hover { background: #404856; }
-QPushButton#primary { background: #84e5c4; color: #112e28; font-weight: bold; border: none; }
-QPushButton#primary:hover { background: #a6f0d7; }
-QPushButton:disabled, QPushButton#primary:disabled, QDoubleSpinBox:disabled {
-    color: #828898; background: #232731; border: 1px solid #323844; }
-QDoubleSpinBox { padding: 6px 8px; font-size: 17px; }
-QDoubleSpinBox:focus { border-color: #84e5c4; }
-QSlider::groove:horizontal { height: 5px; background: #414754; border-radius: 2px; }
-QSlider::sub-page:horizontal { background: #84e5c4; border-radius: 2px; }
-QSlider::handle:horizontal { background: #edf0f6; width: 15px; margin: -5px 0; border-radius: 7px; }
-QSlider::handle:horizontal:disabled { background: #525864; }
-QPushButton[quick="true"] { padding: 7px 3px; }
-QGraphicsView, QWidget#empty { background: #101218; border: none; }
-"""
 
 
 def button(title, callback, shortcut=None, primary=False):
@@ -49,7 +52,7 @@ def button(title, callback, shortcut=None, primary=False):
         control.setObjectName("primary")
     if shortcut:
         control.setShortcut(QKeySequence(shortcut))
-        control.setToolTip(shortcut)
+        control.setToolTip(f"{title}  {shortcut}")
     return control
 
 
@@ -57,6 +60,26 @@ def label(text, style="muted"):
     control = QLabel(text)
     control.setObjectName(style)
     return control
+
+
+def glyph(name, title, action, shortcut=None):
+    control = button("", action, shortcut)
+    control.setObjectName("icon")
+    control.setFixedSize(34, 34)
+    control.setIcon(icon(name))
+    control.setIconSize(QSize(20, 20))
+    control.setAccessibleName(title)
+    control.setToolTip(f"{title}  {shortcut}" if shortcut else title)
+    return control
+
+
+def divider(vertical=False):
+    rule = QFrame(objectName="line")
+    if vertical:
+        rule.setFixedSize(1, 23)
+    else:
+        rule.setFixedHeight(1)
+    return rule
 
 
 class MainWindow(QMainWindow):
@@ -67,59 +90,131 @@ class MainWindow(QMainWindow):
         self.resize(1120, 740)
         self.setMinimumSize(780, 500)
         self.setStyleSheet(STYLE)
-        root = QWidget()
+        root = QWidget(objectName="root")
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-
-        bar = QFrame(objectName="bar")
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(20, 14, 20, 14)
-        row.addWidget(label("PixelLab", "brand"))
-        row.addSpacing(18)
-        self.open_button = button("打开图片", self.open_image, "Ctrl+O")
-        self.undo = button("撤销", self.undo_edit, "Ctrl+Z")
-        self.redo = button("重做", self.redo_edit, "Ctrl+Y")
-        self.export = button("导出图片", self.export_image, "Ctrl+Shift+S", True)
-        row.addWidget(self.open_button)
-        row.addStretch()
-        row.addWidget(self.undo)
-        row.addWidget(self.redo)
-        row.addSpacing(12)
-        row.addWidget(self.export)
-        layout.addWidget(bar)
+        layout.addWidget(self.header())
 
         body = QHBoxLayout()
         body.setSpacing(0)
         layout.addLayout(body, 1)
+        self.inspector = QStackedWidget(objectName="inspector")
+        self.inspector.setFixedWidth(284)
+        body.addWidget(self.navigation())
         self.pages = QStackedWidget()
+        self.pages.setMinimumWidth(200)
         body.addWidget(self.pages, 1)
-        empty = QWidget(objectName="empty")
-        intro = QVBoxLayout(empty)
-        intro.addStretch()
-        intro.addWidget(label("打开一张图片开始编辑", "heading"), alignment=Qt.AlignCenter)
-        intro.addWidget(label("PNG   /   JPEG"), alignment=Qt.AlignCenter)
-        intro.addStretch()
+        body.addWidget(self.inspector)
         self.canvas = Canvas()
-        self.pages.addWidget(empty)
+        self.pages.addWidget(self.welcome())
         self.pages.addWidget(self.canvas)
+        layout.addWidget(self.footer())
+        self.refresh()
 
+    def header(self):
+        bar = QFrame(objectName="bar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(18, 11, 18, 11)
+        row.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(icon("brand", 28).pixmap(QSize(28, 28), self.devicePixelRatioF()))
+        row.addWidget(logo)
+        row.addWidget(label("PixelLab", "brand"))
+        row.addSpacing(14)
+        row.addWidget(divider(True))
+        row.addSpacing(8)
+        self.open_button = button("打开图片", self.open_image, "Ctrl+O")
+        self.open_button.setIcon(icon("open", 18))
+        self.open_button.setIconSize(QSize(18, 18))
+        row.addWidget(self.open_button)
+        self.undo = glyph("undo", "撤销", self.undo_edit, "Ctrl+Z")
+        self.redo = glyph("redo", "重做", self.redo_edit, "Ctrl+Y")
+        row.addWidget(self.undo)
+        row.addWidget(self.redo)
+        self.filename = FileLabel()
+        self.filename.setAlignment(Qt.AlignCenter)
+        self.filename.setTextFormat(Qt.PlainText)
+        self.filename.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(self.filename, 1)
+        self.indicator = label("", "state")
+        row.addWidget(self.indicator)
+        row.addSpacing(6)
+        self.export = button("导出图片", self.export_image, "Ctrl+Shift+S", True)
+        self.export.setIcon(icon("export", 18, "#112e28"))
+        self.export.setIconSize(QSize(18, 18))
+        row.addWidget(self.export)
+        return bar
+
+    def navigation(self):
+        rail = QFrame(objectName="rail")
+        rail.setFixedWidth(76)
+        col = QVBoxLayout(rail)
+        col.setContentsMargins(8, 12, 8, 8)
+        col.setSpacing(4)
+        self.nav = {}
+        group = QButtonGroup(rail)
+        for name, title, factory in TOOLS:
+            control = QToolButton(objectName="tool")
+            control.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            control.setText(title)
+            control.setIcon(icon(name, 22, "#89e8c9"))
+            control.setIconSize(QSize(22, 22))
+            control.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+            control.setMinimumHeight(47)
+            control.setMaximumHeight(61)
+            control.setEnabled(factory is not None)
+            control.setToolTip(title if factory else f"{title} · 尚未开放")
+            if factory:
+                page = getattr(self, factory)()
+                self.inspector.addWidget(page)
+                control.setCheckable(True)
+                group.addButton(control)
+                control.clicked.connect(lambda checked, target=page: self.inspector.setCurrentWidget(target))
+                control.setChecked(self.inspector.currentWidget() is page)
+            col.addWidget(control)
+            self.nav[name] = control
+        col.addStretch()
+        return rail
+
+    def welcome(self):
+        page = QWidget(objectName="empty")
+        intro = QVBoxLayout(page)
+        intro.setSpacing(14)
+        intro.addStretch()
+        mark = QLabel()
+        mark.setPixmap(icon("photo", 48, "#7ee0c1").pixmap(QSize(48, 48), self.devicePixelRatioF()))
+        intro.addWidget(mark, alignment=Qt.AlignCenter)
+        intro.addWidget(label("选择图片开始编辑", "heading"), alignment=Qt.AlignCenter)
+        intro.addWidget(label("PNG  /  JPEG     ·     Ctrl+O"), alignment=Qt.AlignCenter)
+        intro.addStretch()
+        return page
+
+    def rotation_panel(self):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         tools = QFrame(objectName="tools")
-        tools.setFixedWidth(280)
+        scroll.setWidget(tools)
         panel = QVBoxLayout(tools)
-        panel.setContentsMargins(18, 18, 18, 16)
-        panel.setSpacing(9)
+        panel.setContentsMargins(18, 16, 18, 16)
+        panel.setSpacing(10)
+        panel.addWidget(label("构图", "heading"))
+        panel.addWidget(divider())
         title = QHBoxLayout()
-        title.addWidget(label("旋转", "heading"))
+        title.addWidget(label("旋转", "file"))
         title.addStretch()
-        self.reset = button("重置", self.cancel_edit)
-        self.reset.setToolTip("将本次角度归零，保留已应用的编辑")
+        self.reset = glyph("reset", "重置本次旋转", self.cancel_edit)
         title.addWidget(self.reset)
         panel.addLayout(title)
         inputs = QHBoxLayout()
         inputs.addWidget(label("顺时针角度"))
         self.angle = QDoubleSpinBox()
+        self.angle.installEventFilter(self)
+        self.angle.lineEdit().installEventFilter(self)
+        self.angle.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.angle.setToolTip("输入角度，或用 ↑ / ↓ 微调 0.1°")
         self.angle.setRange(0, 360)
         self.angle.setDecimals(1)
         self.angle.setSingleStep(0.1)
@@ -161,29 +256,42 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.apply)
         panel.addLayout(actions)
         self.info = label("")
+        self.info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.info.setWordWrap(True)
         panel.addWidget(self.info)
         panel.addStretch()
         self.restore = button("恢复原图", self.restore_original)
+        self.restore.setIcon(icon("restore", 17))
         panel.addWidget(self.restore)
-        body.addWidget(tools)
+        return scroll
 
-        footer = QHBoxLayout()
-        footer.setContentsMargins(18, 8, 18, 8)
+    def footer(self):
+        frame = QFrame(objectName="footer")
+        footer = QHBoxLayout(frame)
+        footer.setContentsMargins(16, 5, 16, 5)
+        footer.setSpacing(5)
         self.size_label = label("")
         footer.addWidget(self.size_label)
         footer.addStretch()
         self.zoom_label = label("—")
-        self.zoom_label.setMinimumWidth(56)
+        self.zoom_label.setMinimumWidth(61)
         self.zoom_label.setAlignment(Qt.AlignCenter)
         self.canvas.zoom_changed.connect(lambda value: self.zoom_label.setText(f"{value}%"))
-        self.minus = button("−", lambda: self.canvas.zoom(0.8))
-        self.plus = button("+", lambda: self.canvas.zoom(1.25))
-        self.fit = button("适应窗口", self.canvas.fit)
+        self.minus = glyph("minus", "缩小", lambda: self.canvas.zoom(0.8))
+        self.plus = glyph("plus", "放大", lambda: self.canvas.zoom(1.25))
+        self.fit = glyph("fit", "适应窗口", self.canvas.fit)
         for control in (self.minus, self.zoom_label, self.plus, self.fit):
             footer.addWidget(control)
-        layout.addLayout(footer)
-        self.refresh()
+        return frame
+
+    def eventFilter(self, watched, event):
+        # The spin box's line editor otherwise consumes the document shortcuts.
+        if event.type() == QEvent.KeyPress and event.modifiers() == Qt.ControlModifier:
+            if event.key() in (Qt.Key_Z, Qt.Key_Y):
+                control = self.undo if event.key() == Qt.Key_Z else self.redo
+                control.click()
+                return True
+        return super().eventFilter(watched, event)
 
     def refresh(self):
         doc = self.document
@@ -195,20 +303,22 @@ class MainWindow(QMainWindow):
                             self.redo, self.restore):
                 control.setEnabled(False)
             self.size_label.setText("尚未打开图片")
+            self.info.setText("打开图片后可调整角度。")
             return
         pixels = doc.current
         self.pages.setCurrentWidget(self.canvas)
+        self.filename.set_name(doc.source.name)
         self.canvas.display(pixels)
         h, w, channels = pixels.shape
         self.result_size.setText(f"应用后  {w} × {h} px")
         self.refresh_preview()
         mode = "RGBA" if channels == 4 else "RGB"
-        status = "未导出" if doc.dirty else "已同步"
-        self.size_label.setText(f"当前 {w} × {h} px    ·    {mode}    ·    {status}")
+        self.size_label.setText(f"{w} × {h} px    ·    {mode}")
 
     def refresh_preview(self):
         doc = self.document
         previewing = doc.preview is not None
+        self.info.setToolTip("")
         self.canvas.preview_rotation(doc.preview or 0)
         self.reset.setEnabled(self.angle.value() != 0)
         self.apply.setEnabled(previewing)
@@ -218,8 +328,8 @@ class MainWindow(QMainWindow):
         self.redo.setEnabled(not previewing and doc.can_redo)
         self.restore.setEnabled(not previewing and doc.current is not doc.original)
         self.setWindowTitle(f"{doc.source.name}  {'*' if doc.dirty else ''} — PixelLab")
-        self.info.setText("预览中，应用后可导出。\n棋盘格仅为预览背景。" if previewing
-                          else "棋盘格是固定预览区。\n应用时按旋转外框生成图片。")
+        self.indicator.setText("预览中" if previewing else "未导出" if doc.dirty else "已保存")
+        self.info.setText("预览中，应用后可导出。" if previewing else "棋盘格仅为预览背景。")
 
     def confirm_discard(self):
         if not self.document or not self.document.dirty:
@@ -276,7 +386,8 @@ class MainWindow(QMainWindow):
             return
         doc.mark_exported()
         self.refresh()
-        self.info.setText(f"已导出到 {target}")
+        self.info.setText("导出成功")
+        self.info.setToolTip(str(target))
 
     def reset_angle(self):
         with QSignalBlocker(self.angle), QSignalBlocker(self.slider):
