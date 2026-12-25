@@ -23,7 +23,7 @@ P1.4 对 UI-01、PRJ-01 至 PRJ-04 和 BAS-02 追加 GUI 复核。tests/test_edi
 
 | 编号 | 功能 | 模块 | 验收标准 |
 | --- | --- | --- | --- |
-| BAS-01 | 构图（裁剪） | `ui`、`algorithms.geometry` | 选区在图像范围内，应用后尺寸与选区像素一致 |
+| BAS-01 | 构图（裁剪） | `ui`、`algorithms.geometry` | 选区限于图内，应用后尺寸与切片逐值一致。P2.1 由 ui/cropping.py、ui/canvas.py、state 和 geometry.crop 实现，含比例、历史和全尺寸导出。[自动通过](docs/P2_1_VALIDATION.md) · [人工待验](docs/P2_1_MANUAL.md) |
 | BAS-02 | 旋转（P1.2 升级） | `ui`、`algorithms.geometry`、`state` | 顺时针 0°–360°，输入框与滑块 0.1° 同步，保留正逆 90° 与 180° 快捷操作；显示旋后尺寸，可预览、应用、取消、重置、撤销、重做及恢复。0°/360° 恒等且不入历史，直角逐值无损，非直角仿射双线性插值、完整外接画布、透明补边，PNG 保留 Alpha，JPEG 白底。覆盖 15°、30°、45°、73.5°、135°、359.9° 的边界和误差。见 [P1.2 验收](docs/P1_2_VALIDATION.md) P1.3 加验：仅角度变化时工作区、中心、棋盘格、缩放和平移锁定，适应窗口下包住全部角点。预览零次全图旋转，应用一次，实际外接像素独立于视口。见 [稳定性实测](docs/P1_3_VALIDATION.md) 和 [人工单](docs/P1_3_MANUAL.md) |
 | BAS-03 | 光感 | `ui`、`algorithms.tone` | 灰阶样图展示按亮度分区的响应，记录亮度范围及曲线 |
 | BAS-04 | 亮度 | `ui`、`algorithms.tone` | 调节灰阶整体明暗，零值恒等，越界截断 |
