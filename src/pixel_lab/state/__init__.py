@@ -1,10 +1,20 @@
 """Document state and history for a single open image."""
 
+from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 import numpy as np
 
 from pixel_lab.algorithms.geometry import rotate, rotation_size
+
+
+@dataclass(frozen=True)
+class Edit:
+    tool: str
+    parameter: object
+    size: tuple[int, int]
+    render: Callable[[np.ndarray], np.ndarray]
 
 
 class Document:
@@ -13,7 +23,7 @@ class Document:
         self.original = image.copy()
         self.original.setflags(write=False)
         self.current = self.original
-        self.preview = None
+        self.pending = None
         self._past = []
         self._future = []
         self._budget = max(0, history_bytes)
@@ -34,15 +44,26 @@ class Document:
     def mark_exported(self):
         self._saved = self.current
 
+    @property
+    def preview(self):
+        return self.pending.parameter if self.pending else None
+
+    def stage(self, edit: Edit | None):
+        """Keep only parameters and a deferred renderer until apply succeeds."""
+        if edit and self.pending and self.pending.tool != edit.tool:
+            raise ValueError("请先应用或取消当前预览")
+        self.pending = edit
+
     def preview_rotation(self, degrees: float):
         # Preview holds only an angle. Compute size arithmetically for the UI.
         height, width = self.current.shape[:2]
         size = rotation_size(width, height, degrees)
-        self.preview = degrees % 360 or None
+        angle = degrees % 360
+        self.stage(Edit("rotate", angle, size, lambda image: rotate(image, angle)) if angle else None)
         return size
 
     def cancel(self):
-        self.preview = None
+        self.pending = None
 
     def _remember(self, stack):
         """Keep the closest snapshots when rotation changes size or channels."""
@@ -52,7 +73,7 @@ class Document:
             total -= stack.pop(0).nbytes
 
     def _commit(self, pixels):
-        self.preview = None
+        self.pending = None
         if pixels is self.current:
             return
         pixels.setflags(write=False)
@@ -61,8 +82,8 @@ class Document:
         self.current = pixels
 
     def apply(self):
-        if self.preview is not None:
-            self._commit(rotate(self.current, self.preview))
+        if self.pending:
+            self._commit(self.pending.render(self.current))
 
     def restore(self):
         self._commit(self.original)

@@ -310,16 +310,18 @@ class MainWindow(QMainWindow):
         self.filename.set_name(doc.source.name)
         self.canvas.display(pixels)
         h, w, channels = pixels.shape
-        self.result_size.setText(f"应用后  {w} × {h} px")
         self.refresh_preview()
         mode = "RGBA" if channels == 4 else "RGB"
         self.size_label.setText(f"{w} × {h} px    ·    {mode}")
 
     def refresh_preview(self):
         doc = self.document
-        previewing = doc.preview is not None
+        edit = doc.pending
+        previewing = edit is not None
+        w, h = edit.size if edit else doc.current.shape[1::-1]
+        self.result_size.setText(f"应用后  {w} × {h} px")
         self.info.setToolTip("")
-        self.canvas.preview_rotation(doc.preview or 0)
+        self.canvas.preview_rotation(edit.parameter if edit and edit.tool == "rotate" else 0)
         self.reset.setEnabled(self.angle.value() != 0)
         self.apply.setEnabled(previewing)
         self.cancel.setEnabled(previewing)
@@ -362,6 +364,8 @@ class MainWindow(QMainWindow):
 
     def export_image(self):
         doc = self.document
+        if not doc or doc.pending:
+            return
         suggested = doc.source.with_name(doc.source.stem + "_edited.png")
         name, selected_filter = QFileDialog.getSaveFileName(
             self, "导出图片", str(suggested), "PNG (*.png);;JPEG (*.jpg *.jpeg)",
@@ -400,19 +404,18 @@ class MainWindow(QMainWindow):
         if self.document is None:
             return
         try:
-            w, h = self.document.preview_rotation(degrees)
+            self.document.preview_rotation(degrees)
         except ValueError as error:
             self.cancel_edit()
             QMessageBox.warning(self, "旋转失败", str(error))
             return
-        self.result_size.setText(f"应用后  {w} × {h} px")
         self.refresh_preview()
 
     def apply_edit(self):
         try:
             self.document.apply()
         except (ValueError, MemoryError, cv2.error) as error:
-            QMessageBox.warning(self, "旋转失败", str(error) or "内存不足，请缩小图片后重试")
+            QMessageBox.warning(self, "应用失败", str(error) or "内存不足，请缩小图片后重试")
             return
         self.reset_angle()
         self.refresh()
