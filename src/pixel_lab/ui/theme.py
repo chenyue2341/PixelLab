@@ -1,6 +1,12 @@
 """PixelLab editor palette. Dimensions are Qt logical pixels."""
 
 STYLE = """
+QPlainTextEdit, QComboBox, QSpinBox {
+    background: #181a1d; border: 1px solid #414449; border-radius: 6px;
+    padding: 6px; selection-background-color: #276354; }
+QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: #7ee0c1; }
+QComboBox QAbstractItemView { background: #303338; selection-background-color: #276354; }
+QPushButton#swatch { padding: 5px 6px; }
 QWidget { color: #e6e9eb; font: 10pt "Microsoft YaHei UI"; }
 QWidget#root, QFrame#rail, QFrame#tools, QFrame#bar, QFrame#footer { background: #202225; }
 QFrame#rail { border-right: 1px solid #34373a; }

@@ -20,6 +20,7 @@ from pixel_lab.ui.icons import icon
 from pixel_lab.ui.curves import CurvePage
 from pixel_lab.ui.tonal import AdjustmentPage, ColorPage, DetailPage, LightPage, TonePage
 from pixel_lab.ui.theme import STYLE
+from pixel_lab.ui.text import TextPage
 
 # Only registered panel factories create enabled navigation entries.
 TOOLS = (
@@ -29,7 +30,7 @@ TOOLS = (
     ("curve", "曲线", "curve_panel"),
     ("detail", "细节", "detail_panel"),
     ("face", "人像", None),
-    ("type", "文字", None),
+    ("type", "文字", "text_panel"),
 )
 
 
@@ -111,6 +112,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self.pages, 1)
         body.addWidget(self.inspector)
         self.canvas = Canvas()
+        self.canvas.text_moved.connect(self.text_page.move_text)
         self.canvas.crop_changed.connect(self.select_box)
         self.pages.addWidget(self.welcome())
         self.pages.addWidget(self.canvas)
@@ -182,6 +184,10 @@ class MainWindow(QMainWindow):
         col.addStretch()
         return rail
 
+    def text_panel(self):
+        self.text_page = TextPage(self)
+        return self.text_page
+
     def detail_panel(self):
         self.detail = DetailPage(self)
         return self.detail
@@ -202,7 +208,7 @@ class MainWindow(QMainWindow):
         previous = self.inspector.currentWidget()
         if previous is page:
             return
-        if isinstance(previous, AdjustmentPage):
+        if isinstance(previous, (AdjustmentPage, TextPage)):
             previous.clear()
         if self.document:
             self.switch_mode(False)

@@ -1,5 +1,17 @@
 # PixelLab 架构
 
+## P2.4 文字合成（BAS-15）
+
+src/pixel_lab/algorithms/overlay.py 公开不可变 TextStyle 和 render_text(image, text, style, position=None)。输入是当前已应用的 H×W×3/4 uint8 RGB 或直通 RGBA，返回候选图和整数 (x,y,w,h) 文字框。坐标以当前全尺寸图左上为原点，向右、下为正，字号是图像像素。位置为空时各轴居中，超长部分从左上起显示。允许负坐标与边缘裁切。限制 4096 字符，1–2048 px，不透明度 0–255。字形依赖运行中的 QGuiApplication，算法不依赖窗口、文档或文件对话框。
+
+Qt 负责字体匹配、字形整形及抗锯齿。QFont.setPixelSize 避免把屏幕缩放带入成图。QFontMetricsF 测量行距、基线、字宽与斜体外伸。分行左对齐，制表符按四列展开。QPainter 在与图像相交的透明 QImage 上画白字。只取其 Alpha 作为覆盖 m。视口缩放、虚线框和编辑控件都不参与合成。
+
+NumPy 在编码 RGB 空间按直通 Alpha 的 source-over 公式处理可见区。字节覆盖率 s=round(m×不透明度/255)，底图覆盖率 d 取原 Alpha，RGB 默认 255。令 U=255s，V=(255−s)d，W=U+V。逐通道输出 round((U×文字色+V×底色)/W)，RGBA 的新 Alpha 为 round(W/255)。s>0 才计算，W 必为正。使用 uint32 累加，按条带限制混合中间数组。s=0 保留原字节，含隐藏 RGB。覆盖在透明底上的文字会生成新的覆盖率。结果仍是输入通道布局。
+
+ui/text.py 复用 TonePage。参数与位置每次从只读 current 计算，Document.preview_pixels 只保存有变化的全尺寸候选。Canvas 用图元到视口变换的逆矩阵换算鼠标，保留起拖偏移，正向映射绘制固定屏幕线宽选框。应用复用候选，清空草稿并释放选框。取消、空白、零覆盖、完全裁出和舍入后同值均不写历史。历史保留既有 128 MiB 预算。应用后文字成为图像像素。渲染接口可供后续覆盖类操作复用。
+
+[像素实验与限制](P2_4_VALIDATION.md) · [界面](UI_DESIGN.md)
+
 ## P2.3 色彩与细节
 
 algorithms/filters.py 在编码 RGB(A) uint8 的 RGB 上用 float32 逐通道计算。平滑量 s 和锐化量 a 各 0–100。定义 Bσ 为高斯加权均值，权值与 exp(−(x²+y²)/(2σ²)) 成正比。OpenCV GaussianBlur 使用可分离高斯核，半径 ceil(3σ)，边长 2r+1，REFLECT_101 镜像且不重复边缘点。s>0 先令 X=B(0.04s)I，s=0 取原像素。锐化使用固定 σ=1.2 px、9×9 低通提取残差，输出 X+(a/50)(X−B1.2 X)。addWeighted 完成组合，最后 cv2.add 转回 uint8 时舍入并截断到 0–255。双零直接返回。

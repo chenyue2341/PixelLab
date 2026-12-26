@@ -3,7 +3,7 @@
 import math
 
 from PySide6.QtCore import Qt, Signal, QRectF
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
 
@@ -11,6 +11,7 @@ from pixel_lab.ui.cropping import clamp, drag_box, hit, overlay
 
 
 class Canvas(QGraphicsView):
+    text_moved = Signal(int, int)
     crop_changed = Signal(object)
     zoom_changed = Signal(int)
 
@@ -22,6 +23,7 @@ class Canvas(QGraphicsView):
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.box = self.gesture = self.ratio = None
+        self.text_box = None
         self.setMouseTracking(True)
         self.fitting = True
         self._source = None
@@ -99,13 +101,34 @@ class Canvas(QGraphicsView):
         l, t, r, b = self.box
         return self.photo.deviceTransform(self.viewportTransform()).mapRect(QRectF(l, t, r-l, b-t))
 
+    def set_text_box(self, box):
+        self.text_box = box
+        if box is None:
+            self.gesture = None
+            self.viewport().unsetCursor()
+        self.viewport().update()
+
+    def image_point(self, pos):
+        inverse, _ = self.photo.deviceTransform(self.viewportTransform()).inverted()
+        return inverse.map(pos)
+
     def drawForeground(self, painter, rect):
+        if self.text_box is not None:
+            painter.save()
+            painter.setWorldTransform(self.photo.deviceTransform(self.viewportTransform()))
+            bounds = QRectF(*self.text_box)
+            for color, width, style in (("#152124", 3, Qt.SolidLine), ("#89e8c9", 1, Qt.DashLine)):
+                pen = QPen(QColor(color), width, style)
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                painter.drawRect(bounds)
+            painter.restore()
         if self.box is not None:
             transform = self.photo.deviceTransform(self.viewportTransform())
             overlay(painter, transform.mapRect(self.photo.boundingRect()), self.screen_box())
 
     def pixel_point(self, pos):
-        local = self.photo.deviceTransform(self.viewportTransform()).inverted()[0].map(pos)
+        local = self.image_point(pos)
         h, w = self._source.shape[:2]
         return clamp(round(local.x()), 0, w), clamp(round(local.y()), 0, h)
 
@@ -118,6 +141,19 @@ class Canvas(QGraphicsView):
         return handle
 
     def mousePressEvent(self, event):
+        if (self.text_box and event.button() == Qt.LeftButton
+                and not event.modifiers() & Qt.ControlModifier):
+            point = self.image_point(event.position())
+            box = QRectF(*self.text_box)
+            if box.contains(point):
+                self.gesture = ("text", point, box.topLeft())
+                self.viewport().setCursor(Qt.ClosedHandCursor)
+                return
+            if self.photo.boundingRect().contains(point):
+                origin = point - box.center() + box.topLeft()
+                self.gesture = ("text", point, origin)
+                self.mouseMoveEvent(event)
+                return
         if self.box is not None and event.button() == Qt.LeftButton:
             pos = event.position()
             if event.modifiers() & Qt.ControlModifier:
@@ -129,6 +165,22 @@ class Canvas(QGraphicsView):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self.text_box:
+            point = self.image_point(event.position())
+            if self.gesture and self.gesture[0] == "text":
+                _, start, origin = self.gesture
+                pos = origin + (point - start)
+                x, y, w, h = self.text_box
+                height, width = self._source.shape[:2]
+                new_x = clamp(round(pos.x()), 1 - w, width - 1)
+                new_y = clamp(round(pos.y()), 1 - h, height - 1)
+                if (x, y) != (new_x, new_y):
+                    self.text_moved.emit(new_x, new_y)
+                return
+            if not event.buttons():
+                inside = QRectF(*self.text_box).contains(point)
+                self.viewport().setCursor(Qt.OpenHandCursor if inside else Qt.CrossCursor)
+            return super().mouseMoveEvent(event)
         if self.box is None:
             return super().mouseMoveEvent(event)
         if self.gesture:

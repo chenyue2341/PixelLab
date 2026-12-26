@@ -1,5 +1,7 @@
 # 课程需求与验收标准
 
+BAS-01 至 BAS-15 的本轮实现、自动化、真人状态和证据路径见[验收矩阵](docs/P2_4_VALIDATION.md) · [真人清单](docs/P2_4_MANUAL.md)。PRJ-01 至 04、UI-01、EXP-01/02 以这次回归和合成图实验为证。
+
 BAS-11、12 在 algorithms/filters.py、ui/tonal.py、tests/test_filters.py 实现和验证。P2.3 阶跃梯度、噪声方差、透明保护与导出自动通过。 [验收](docs/P2_3_VALIDATION.md) · [真人清单](docs/P2_3_MANUAL.md)
 
 BAS-09、10、13、14 对应 algorithms/color.py、ui/tonal.py、tests/test_color.py 和 tests/test_editor_chrome.py。P2.3A 自动通过。 [验收](docs/P2_3A_VALIDATION.md) · [真人清单](docs/P2_3A_MANUAL.md)
@@ -45,7 +47,7 @@ BAS-03 至 BAS-06 在 algorithms/tone.py 和 ui/tonal.py 实现，[P2.2A 自动�
 | BAS-12 | 平滑 | `ui`、`algorithms.filters` | 噪声样图可观察到局部波动降低，记录核尺寸及边缘影响 |
 | BAS-13 | 色温 | `ui`、`algorithms.color` | 中性样图可向冷、暖两个方向变化，默认参数保持原样 |
 | BAS-14 | 色调 | `ui`、`algorithms.color` | 中性色块验证偏绿、偏品红调节。色相旋转另见 `BAS-10` |
-| BAS-15 | 文字 | `ui`、`algorithms.overlay` | 输入文字后可定位、设定大小和颜色，中文样例在预览和导出中可读 |
+| BAS-15 | 文字 | ui/text.py、ui/canvas.py、algorithms/overlay.py | 输入文字后可定位、设定大小和颜色，中文样例在预览和导出中可读。P2.4 自动通过，详见[逐项矩阵](docs/P2_4_VALIDATION.md)及[真人单](docs/P2_4_MANUAL.md) |
 
 任务书未定义光感及色调的算法。表中分区亮度响应和绿—品红偏移是项目初步定义，后续需通过实际样图验证。
 
