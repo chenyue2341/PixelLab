@@ -45,13 +45,16 @@ def capture(window, folder, name, params):
     assert window.document.current is window.document.original
 
 
-def measure(app, window, page, key, target):
+def measure(app, window, page, key, target, fixed=None):
     # Exclude setup. Time synchronous widget input through Qt event processing.
     window.document = None
     from pixel_lab.state import Document
     window.document = Document(Path("UHD.png"), cv2.resize(target, (3840, 2160),
                                                          interpolation=cv2.INTER_NEAREST))
     window.refresh(refit=True)
+    if fixed:
+        for name, value in fixed.items():
+            page.rows[name][1].setValue(value)
     app.processEvents()
     slider = page.rows[key][0]
     samples = []
@@ -60,7 +63,8 @@ def measure(app, window, page, key, target):
         slider.setValue(value)
         app.processEvents()
         samples.append(round(1000 * (perf_counter() - start), 2))
-    print("3840x2160 RGB", key, "15/30/45 ms", samples)
+    print("3840x2160", "RGBA" if target.shape[2] == 4 else "RGB", key, fixed,
+          "15/30/45 ms", samples)
     start = perf_counter()
     slider.setSliderDown(True)
     for value in range(46, 86):

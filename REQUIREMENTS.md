@@ -1,5 +1,7 @@
 # 课程需求与验收标准
 
+BAS-11、12 在 algorithms/filters.py、ui/tonal.py、tests/test_filters.py 实现和验证。P2.3 阶跃梯度、噪声方差、透明保护与导出自动通过。 [验收](docs/P2_3_VALIDATION.md) · [真人清单](docs/P2_3_MANUAL.md)
+
 BAS-09、10、13、14 对应 algorithms/color.py、ui/tonal.py、tests/test_color.py 和 tests/test_editor_chrome.py。P2.3A 自动通过。 [验收](docs/P2_3A_VALIDATION.md) · [真人清单](docs/P2_3A_MANUAL.md)
 
 来源为项目根目录的《数字信号与图像处理实践作业任务书.doc》，正文标题为《数字信号与图像处理实践作业任务书与考核要求》。表中模块名为实现归属。P1.2 已扩充 BAS-02，自动化通过，真人检查待回填。P1 已验收 FW-01、PRJ-01 至 PRJ-04 的本阶段范围，SYS-01 和 UI-01 已完成初步流程与布局验证。详见 [实现位置和验收证据](docs/P1_VALIDATION.md)。其余条目按开发路线继续验收。

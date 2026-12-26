@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QSlider, QVBoxLayout)
 
 from pixel_lab.algorithms.color import color
+from pixel_lab.algorithms.filters import detail
 from pixel_lab.algorithms.tone import light
 
 
@@ -137,6 +138,16 @@ class LightPage(AdjustmentPage):
             ("ev", "曝光", -3, 3),
             ("contrast", "对比度", -100, 100),
         ])
+
+
+class DetailPage(AdjustmentPage):
+    def __init__(self, editor):
+        super().__init__(editor, "细节", "detail", detail, [
+            ("sharpen", "锐化", 0, 100),
+            ("smooth", "平滑", 0, 100),
+        ])
+        self.rows["sharpen"][0].setToolTip("反遮罩锐化 · 半径固定，最大增益 2")
+        self.rows["smooth"][0].setToolTip("高斯平滑 · 最大 σ 4 px，先平滑再锐化")
 
 
 class ColorPage(AdjustmentPage):

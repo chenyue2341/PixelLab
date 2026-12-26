@@ -1,5 +1,9 @@
 # PixelLab 开发路线
 
+## P2.3 色彩与细节
+
+P2.3A 色彩和 P2.3B 细节覆盖 BAS-09 至 BAS-14。全量自动回归 137 项通过，开发方建议工程 PASS。停在 P2.3，等待总控结论与用户授权。 [验收](docs/P2_3_VALIDATION.md) · [真人清单](docs/P2_3_MANUAL.md)
+
 ## P2.3A 色彩调整
 
 总控已通过 P2.2。BAS-09、10、13、14 工程自动验收 109 项通过。按连续授权接续 P2.3B 锐化与平滑。 [验收](docs/P2_3A_VALIDATION.md) · [真人清单](docs/P2_3A_MANUAL.md)
