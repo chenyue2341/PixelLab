@@ -1,5 +1,11 @@
 # PixelLab 架构
 
+## P2.3A 色彩调整
+
+编码 RGB(A) uint8。algorithms/color.py 分行块将 RGB 归一化，以 OpenCV 浮点 RGB2HLS 和 HLS2RGB 负责双向转换。L=(max+min)/2，非灰时 S=(max−min)/(1−|2L−1|)，灰色 S=0。H 由最大通道所在扇区和另外两通道差确定，GUI ±180°，加角度后模 360。其余参数均为 ±100，S 乘 (1+s/100) 并限幅，L 按 |l|/100 向黑或白插值。随后以字节为单位加 (T/2+t/4, −t/2, −T/2+t/4)，T 为冷暖，t 为绿至品红。cv2.add 一次舍入饱和到 0–255。Alpha 和全透明 RGB 保留。经验偏移会裁切饱和色，无法标定开尔文或保证亮度。
+
+ui/tonal.py 共用调节面板，拖动时 QTimer 合并 40 ms 内的事件，松手或应用立即刷新末值，清空即停表。GUI 线程从 Document.current 计算等尺寸全图并复用 preview_pixels。申请候选和历史沿用 P2.2。
+
 ## 模块与职责
 
 | 路径 | 职责 |

@@ -72,7 +72,7 @@ def test_real_history_shortcuts(editor, focus):
 
 
 def test_only_available_tools_navigate(editor):
-    pages = ["crop", "light", "curve"]
+    pages = ["crop", "light", "color", "curve"]
     assert editor.inspector.count() == len(pages)
     assert len(editor.nav) == 7
     for name, tool in editor.nav.items():
@@ -84,6 +84,47 @@ def test_only_available_tools_navigate(editor):
         assert editor.inspector.currentIndex() == expected
     editor.nav["crop"].click()
     assert editor.nav["crop"].isChecked()
+
+
+def test_color_workflow(editor, tmp_path):
+    from pixel_lab.algorithms.color import color
+
+    editor.nav["color"].click()
+    page = editor.color
+    doc = editor.document
+    editor.canvas.zoom(4)
+    pose = editor.canvas.viewportTransform()
+    for slider, spin, reset in page.rows.values():
+        slider.setValue(30)
+        assert spin.value() == 30
+        spin.setValue(-60)
+        assert slider.value() == -60
+        reset.click()
+        assert not doc.pending and slider.value() == 0
+    hue = page.rows["hue"][0]
+    hue.setValue(50)
+    page.cancel.click()
+    assert editor.canvas._source is doc.original and not doc.dirty
+    page.rows["lightness"][1].setValue(12)
+    hue.setSliderDown(True)
+    for angle in range(10, 121):
+        hue.setValue(angle)
+    hue.setSliderDown(False)
+    expected = color(doc.original, hue=120, lightness=12)
+    np.testing.assert_array_equal(editor.canvas._source, expected)
+    assert editor.canvas.viewportTransform() == pose
+    assert doc.current is doc.original and not editor.nav["crop"].isEnabled()
+    page.apply.click()
+    np.testing.assert_array_equal(doc.current, expected)
+    editor.undo.click()
+    assert doc.current is doc.original and not doc.can_undo
+    editor.redo.click()
+    target = tmp_path / "color.png"
+    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")):
+        editor.export.click()
+    np.testing.assert_array_equal(np.array(Image.open(target)), expected)
+    page.restore.click()
+    assert doc.current is doc.original
 
 
 @pytest.mark.parametrize("width,height", [(780, 500), (960, 600), (1120, 740), (1440, 900)])

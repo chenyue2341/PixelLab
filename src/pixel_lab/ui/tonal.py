@@ -1,9 +1,10 @@
 """Same-size tonal previews use the document's single pending operation."""
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QSlider, QVBoxLayout)
 
+from pixel_lab.algorithms.color import color
 from pixel_lab.algorithms.tone import light
 
 
@@ -56,20 +57,23 @@ class TonePage(QScrollArea):
                           "像素未改变。" if modified else "调整参数可实时预览。")
 
 
-class LightPage(TonePage):
-    def __init__(self, editor):
-        super().__init__(editor, "光照")
+class AdjustmentPage(TonePage):
+    def __init__(self, editor, title, tool, operation, controls):
+        super().__init__(editor, title)
+        self.tool = tool
+        self.operation = operation
+        self.timer = QTimer(self, singleShot=True, interval=40)
+        self.timer.timeout.connect(self.update_preview)
         self.rows = {}
-        for key, title in (("sense", "光感"), ("brightness", "亮度"),
-                           ("ev", "曝光"), ("contrast", "对比度")):
+        for key, title, low, high in controls:
             row = QHBoxLayout()
             row.addWidget(QLabel(title))
             row.addStretch()
             spin = QDoubleSpinBox()
-            scale, limit = (10, 3) if key == "ev" else (1, 100)
+            scale = 10 if key == "ev" else 1
             spin.setDecimals(int(scale == 10))
             spin.setSingleStep(1 / scale)
-            spin.setRange(-limit, limit)
+            spin.setRange(low, high)
             spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
             spin.setFixedWidth(96)
             spin.setAlignment(Qt.AlignCenter)
@@ -78,6 +82,8 @@ class LightPage(TonePage):
             spin.lineEdit().installEventFilter(editor)
             if key == "ev":
                 spin.setSuffix(" EV")
+            elif key == "hue":
+                spin.setSuffix("°")
             row.addWidget(spin)
             reset = QPushButton("归零")
             reset.setAccessibleName("重置" + title)
@@ -86,24 +92,61 @@ class LightPage(TonePage):
             self.col.addLayout(row)
             slider = QSlider(Qt.Horizontal)
             slider.setAccessibleName(title + "滑块")
-            slider.setRange(-limit*scale, limit*scale)
+            slider.setRange(low * scale, high * scale)
             self.col.addWidget(slider)
             self.rows[key] = slider, spin, reset
             slider.valueChanged.connect(lambda v, s=spin, f=scale: s.setValue(v/f))
+            slider.sliderReleased.connect(self.flush)
             spin.valueChanged.connect(lambda v, s=slider, f=scale: self.sync(s, round(v*f)))
         self.actions()
 
     def sync(self, slider, value):
         with QSignalBlocker(slider):
             slider.setValue(value)
+        if slider.isSliderDown():
+            if not self.timer.isActive():
+                self.timer.start()
+        else:
+            self.update_preview()
+
+    def flush(self):
+        if self.timer.isActive():
+            self.update_preview()
+
+    def update_preview(self):
+        self.timer.stop()
         params = tuple(spin.value() for _, spin, _ in self.rows.values())
-        self.editor.preview_pixels("light", params, lambda source: light(source, *params))
+        self.editor.preview_pixels(self.tool, params, lambda source: self.operation(source, *params))
         self.status(any(params))
 
     def clear(self):
+        self.timer.stop()
         for slider, spin, _ in self.rows.values():
             with QSignalBlocker(spin), QSignalBlocker(slider):
                 spin.setValue(0)
                 slider.setValue(0)
         if self.editor.document:
             self.status(False)
+
+
+class LightPage(AdjustmentPage):
+    def __init__(self, editor):
+        super().__init__(editor, "光照", "light", light, [
+            ("sense", "光感", -100, 100),
+            ("brightness", "亮度", -100, 100),
+            ("ev", "曝光", -3, 3),
+            ("contrast", "对比度", -100, 100),
+        ])
+
+
+class ColorPage(AdjustmentPage):
+    def __init__(self, editor):
+        super().__init__(editor, "色彩", "color", color, [
+            ("hue", "色相", -180, 180),
+            ("saturation", "饱和度", -100, 100),
+            ("lightness", "HSL 明度", -100, 100),
+            ("temperature", "色温", -100, 100),
+            ("tint", "色调", -100, 100),
+        ])
+        self.rows["temperature"][0].setToolTip("冷 ← → 暖")
+        self.rows["tint"][0].setToolTip("绿 ← → 品红")

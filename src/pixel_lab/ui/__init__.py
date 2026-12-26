@@ -18,14 +18,14 @@ from pixel_lab.ui.canvas import Canvas
 from pixel_lab.ui.cropping import centered
 from pixel_lab.ui.icons import icon
 from pixel_lab.ui.curves import CurvePage
-from pixel_lab.ui.tonal import LightPage, TonePage
+from pixel_lab.ui.tonal import AdjustmentPage, ColorPage, LightPage, TonePage
 from pixel_lab.ui.theme import STYLE
 
 # Only registered panel factories create enabled navigation entries.
 TOOLS = (
     ("crop", "构图", "composition_panel"),
     ("light", "光照", "light_panel"),
-    ("color", "色彩", None),
+    ("color", "色彩", "color_panel"),
     ("curve", "曲线", "curve_panel"),
     ("detail", "细节", None),
     ("face", "人像", None),
@@ -181,6 +181,10 @@ class MainWindow(QMainWindow):
             self.nav[name] = control
         col.addStretch()
         return rail
+
+    def color_panel(self):
+        self.color = ColorPage(self)
+        return self.color
 
     def curve_panel(self):
         self.curve = CurvePage(self)
@@ -516,6 +520,9 @@ class MainWindow(QMainWindow):
         self.refresh_preview()
 
     def apply_edit(self):
+        page = self.inspector.currentWidget()
+        if isinstance(page, AdjustmentPage):
+            page.flush()
         try:
             self.document.apply()
         except (ValueError, MemoryError, cv2.error) as error:
